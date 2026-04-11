@@ -1,11 +1,13 @@
 import re
 import asyncio
 import random
+import os
+import threading
 from datetime import datetime, timedelta
+from http.server import HTTPServer, BaseHTTPRequestHandler
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, MessageHandler, CommandHandler, CallbackQueryHandler, filters, ContextTypes
 
-import os
 TOKEN = os.environ.get("TOKEN")
 
 DAYS = {
@@ -15,6 +17,17 @@ DAYS = {
 
 user_reminders = {}
 reminder_counter = {}
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is running!")
+    def log_message(self, format, *args):
+        pass
+
+def run_server():
+    HTTPServer(("0.0.0.0", 10000), Handler).serve_forever()
 
 def get_next_weekday(target_day):
     today = datetime.now()
@@ -241,6 +254,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await msg.reply_text(random.choice(confused), parse_mode="Markdown")
 
 if __name__ == "__main__":
+    threading.Thread(target=run_server, daemon=True).start()
     app = ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("list", list_reminders))
