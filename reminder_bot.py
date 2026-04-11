@@ -27,7 +27,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 def run_server():
-    HTTPServer(("0.0.0.0", 10000), Handler).serve_forever()
+   HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
 
 def get_next_weekday(target_day):
     today = datetime.now()
