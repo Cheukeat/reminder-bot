@@ -5,7 +5,8 @@ from datetime import datetime, timedelta
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, MessageHandler, CommandHandler, CallbackQueryHandler, filters, ContextTypes
 
-TOKEN = "8369356239:AAGG1nx91JzbOBnMgnCwo6B0syCxfNILpXs"
+import os
+TOKEN = os.environ.get("TOKEN")
 
 DAYS = {
     "monday": 0, "tuesday": 1, "wednesday": 2,
