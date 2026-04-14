@@ -4,6 +4,8 @@ import random
 import os
 import threading
 from datetime import datetime, timedelta
+import pytz
+TZ = pytz.timezone("Asia/Phnom_Penh")
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, MessageHandler, CommandHandler, CallbackQueryHandler, filters, ContextTypes
@@ -33,7 +35,7 @@ def run_server():
    HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
 
 def get_next_weekday(target_day):
-    today = datetime.now()
+    today = datetime.now(TZ)
     days_ahead = target_day - today.weekday()
     if days_ahead <= 0:
         days_ahead += 7
@@ -197,7 +199,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif period and period.lower() == "am" and hour == 12:
             hour = 0
         remind_at = get_next_weekday(DAYS[day_name]).replace(hour=hour, minute=minute, second=0, microsecond=0)
-        delay = (remind_at - datetime.now()).total_seconds()
+        delay = (remind_at - datetime.now(TZ)).total_seconds()
         rid = add_reminder(chat_id, text, remind_at, None)
         task = asyncio.create_task(send_reminder_task(context, chat_id, text, delay, rid))
         user_reminders[chat_id][rid]["task"] = task
@@ -211,7 +213,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             hour += 12
         elif period and period.lower() == "am" and hour == 12:
             hour = 0
-        now = datetime.now()
+        now = datetime.now(TZ)
         remind_at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         if remind_at < now:
             remind_at += timedelta(days=1)
@@ -232,7 +234,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif "pending_forward" in context.user_data:
         hour, minute = parse_time(text)
         if hour is not None:
-            now = datetime.now()
+            now = datetime.now(TZ)
             remind_at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
             if remind_at < now:
                 remind_at += timedelta(days=1)
