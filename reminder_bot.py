@@ -337,7 +337,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = msg.text or msg.caption or ""
 
     # Handle forwarded messages with media
-    if msg.forward_date or msg.forward_from or msg.forward_from_chat:
+    if getattr(msg, "forward_origin", None) or getattr(msg, "forward_date", None):
         media = None
         media_text = text or "forwarded message"
 
