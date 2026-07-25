@@ -215,7 +215,7 @@ def add_reminder(chat_id, text, remind_at, task, category="personal", media=None
     return rid
 
 # ---------------------------------------------------------------------------
-# 4. Telegram Bot Handlers
+# 4. Telegram Bot Handlers & Custom Error Guard
 # ---------------------------------------------------------------------------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = update.message.from_user.first_name
@@ -303,6 +303,8 @@ async def main():
     # Register Handlers
     app.add_handler(CommandHandler("start", start))
     app.add_handler(MessageHandler(filters.ALL, handle_message))
+    
+    # Register Custom Error Handler
     app.add_error_handler(error_handler)
 
     # Initialize and reset stale session locks
