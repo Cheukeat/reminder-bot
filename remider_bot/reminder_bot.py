@@ -18,7 +18,7 @@ from telegram.ext import (
     ContextTypes,
 )
 
-# Configure logging for Render console output
+# Enable clean logging for Render console output
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     level=logging.INFO
@@ -230,7 +230,7 @@ def add_reminder(chat_id, text, remind_at, task, category="personal", media=None
     return rid
 
 # ---------------------------------------------------------------------------
-# 4. Telegram Bot Handlers & Error Guard
+# 4. Telegram Bot Handlers & Custom Error Guard
 # ---------------------------------------------------------------------------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = update.message.from_user.first_name
