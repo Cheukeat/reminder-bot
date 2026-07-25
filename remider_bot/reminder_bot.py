@@ -230,7 +230,7 @@ def add_reminder(chat_id, text, remind_at, task, category="personal", media=None
     return rid
 
 # ---------------------------------------------------------------------------
-# 4. Telegram Bot Handlers & Error Guard
+# 4. Telegram Bot Handlers & Custom Error Guard
 # ---------------------------------------------------------------------------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = update.message.from_user.first_name
@@ -302,7 +302,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             pass
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Silently catches deployment overlap conflicts without dumping stack trace."""
+    """Silently handles deployment overlap conflicts without throwing crashes."""
     if isinstance(context.error, Conflict):
         logger.warning("Deployment conflict detected during polling handover. Resolving automatically...")
     else:
@@ -325,5 +325,5 @@ if __name__ == "__main__":
 
     print("✅ Bot is running! Go test it on Telegram 🚀")
 
-    # Run polling loop
+    # run_polling handles lifecycle & drops stale updates on startup
     app.run_polling(drop_pending_updates=True)
