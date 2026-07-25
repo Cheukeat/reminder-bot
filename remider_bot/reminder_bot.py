@@ -7,7 +7,14 @@ import pytz
 from datetime import datetime, timedelta
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import ApplicationBuilder, MessageHandler, CommandHandler, CallbackQueryHandler, filters, ContextTypes
+from telegram.ext import (
+    ApplicationBuilder, 
+    MessageHandler, 
+    CommandHandler, 
+    CallbackQueryHandler, 
+    filters, 
+    ContextTypes
+)
 
 TOKEN = os.environ.get("TOKEN")
 TZ = pytz.timezone("Asia/Phnom_Penh")
@@ -48,7 +55,9 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 def run_server():
-    HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+    # Render binds dynamic port via PORT environment variable, fallback to 8080
+    port = int(os.environ.get("PORT", 8080))
+    HTTPServer(("0.0.0.0", port), Handler).serve_forever()
 
 def now():
     return datetime.now(TZ)
@@ -586,6 +595,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 if __name__ == "__main__":
     threading.Thread(target=run_server, daemon=True).start()
     app = ApplicationBuilder().token(TOKEN).build()
+    
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("list", list_reminders))
     app.add_handler(CommandHandler("school", list_school))
@@ -593,5 +603,8 @@ if __name__ == "__main__":
     app.add_handler(CommandHandler("personal", list_personal))
     app.add_handler(CallbackQueryHandler(button_handler))
     app.add_handler(MessageHandler(filters.ALL, handle_message))
+    
     print("✅ Bot is running! Go test it on Telegram 🚀")
-    app.run_polling()
+    
+    # Passing drop_pending_updates=True prevents conflict with pending polling sessions
+    app.run_polling(drop_pending_updates=True)
