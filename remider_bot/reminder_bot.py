@@ -18,7 +18,7 @@ from telegram.ext import (
     ContextTypes,
 )
 
-# Enable clean logging for Render console output
+# Configure logging for Render console output
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     level=logging.INFO
@@ -57,7 +57,7 @@ reminder_counter = {}
 user_lang = {}
 
 # ---------------------------------------------------------------------------
-# 1. HTTP Server for Render Health Checks
+# 1. HTTP Server for Render Health Checks (Safe for Web Services & Workers)
 # ---------------------------------------------------------------------------
 class HealthCheckHandler(BaseHTTPRequestHandler):
     """Simple HTTP server handler to satisfy Render web service health checks."""
@@ -159,7 +159,7 @@ def parse_time_smart(text, lang="en"):
         period = match.group(3)
         if period == "pm" and hour != 12:
             hour += 12
-        elif period == "am" and hour == 12:
+        elif period and period == "am" and hour == 12:
             hour = 0
 
         remind_at = now().replace(hour=hour, minute=minute, second=0, microsecond=0)
