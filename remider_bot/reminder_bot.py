@@ -37,18 +37,24 @@ reminder_counter = {}
 user_lang = {}
 
 class Handler(BaseHTTPRequestHandler):
+    """Simple HTTP Request Handler for Render health checks."""
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b"Bot is running!")
+
     def do_HEAD(self):
         self.send_response(200)
         self.end_headers()
+
     def log_message(self, format, *args):
         pass
 
 def run_server():
-    HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+    """Reads PORT from environment to satisfy Render Web Service requirements."""
+    port = int(os.environ.get("PORT", 8080))
+    server = HTTPServer(("0.0.0.0", port), Handler)
+    server.serve_forever()
 
 def now():
     return datetime.now(TZ)
@@ -89,7 +95,7 @@ def parse_time_smart(text, lang="en"):
         else:
             return now() + timedelta(minutes=amount)
 
-    # Khmer: "ម្សិលមិញ/ថ្ងៃស្អែក នៅម៉ោង X"
+    # Khmer: "ថ្ងៃស្អែក នៅម៉ោង X"
     match = re.search(r"ថ្ងៃស្អែក\s*នៅម៉ោង\s*(\d{1,2})(?::(\d{2}))?\s*(ព្រឹក|ល្ងាច|យប់)?", text)
     if match:
         hour = int(match.group(1))
@@ -594,4 +600,5 @@ if __name__ == "__main__":
     app.add_handler(CallbackQueryHandler(button_handler))
     app.add_handler(MessageHandler(filters.ALL, handle_message))
     print("✅ Bot is running! Go test it on Telegram 🚀")
-    app.run_polling()
+    # drop_pending_updates=True prevents duplicate instance polling conflicts
+    app.run_polling(drop_pending_updates=True)
