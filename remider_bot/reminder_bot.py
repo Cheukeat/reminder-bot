@@ -5,7 +5,6 @@ import os
 import threading
 import pytz
 import logging
-import signal
 from datetime import datetime, timedelta
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
@@ -19,7 +18,7 @@ from telegram.ext import (
     ContextTypes,
 )
 
-# Enable clean logging for Render deployment logs
+# Enable clean logging for Render console output
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     level=logging.INFO
@@ -157,7 +156,6 @@ def parse_time_smart(text, lang="en"):
             hour = 0
 
         remind_at = now().replace(hour=hour, minute=minute, second=0, microsecond=0)
-        # If specified time has already passed today, advance to tomorrow
         if remind_at <= now():
             remind_at += timedelta(days=1)
         return remind_at
@@ -215,7 +213,7 @@ def add_reminder(chat_id, text, remind_at, task, category="personal", media=None
     return rid
 
 # ---------------------------------------------------------------------------
-# 4. Telegram Bot Handlers & Error Guard
+# 4. Telegram Bot Handlers & Error Handler
 # ---------------------------------------------------------------------------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = update.message.from_user.first_name
@@ -284,60 +282,28 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("⚠️ An error occurred while processing your reminder. Please try again!")
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Silently catches deployment overlap conflicts without crashing the process."""
+    """Silently handles deployment overlap conflicts without throwing crashes."""
     if isinstance(context.error, Conflict):
-        logger.warning("Deployment conflict detected during polling handoff. Resolving automatically...")
+        logger.warning("Deployment conflict detected during polling handover. Resolving automatically...")
     else:
         logger.error("Exception while handling an update:", exc_info=context.error)
 
 # ---------------------------------------------------------------------------
-# 5. Async Main Application Lifecycle
+# 5. Entry Point & Polling Execution
 # ---------------------------------------------------------------------------
-async def main():
-    # Start HTTP server for Render health checks
+if __name__ == "__main__":
+    # Start HTTP server for Render health checks in background thread
     threading.Thread(target=run_server, daemon=True).start()
 
     # Build Application
     app = ApplicationBuilder().token(TOKEN).build()
 
-    # Register Handlers BEFORE initialize
+    # Register Handlers & Error Handler
     app.add_handler(CommandHandler("start", start))
     app.add_handler(MessageHandler(filters.ALL, handle_message))
     app.add_error_handler(error_handler)
 
-    # Initialize application and clear stale updates/webhooks
-    await app.initialize()
-    await app.bot.delete_webhook(drop_pending_updates=True)
-
     print("✅ Bot is running! Go test it on Telegram 🚀")
 
-    # Start polling
-    await app.start()
-    await app.updater.start_polling(drop_pending_updates=True)
-
-    # Handle graceful termination on Render SIGTERM signals
-    stop_event = asyncio.Event()
-    loop = asyncio.get_running_loop()
-
-    def stop_signal_handler():
-        stop_event.set()
-
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        try:
-            loop.add_signal_handler(sig, stop_signal_handler)
-        except NotImplementedError:
-            pass
-
-    await stop_event.wait()
-
-    # Clean shutdown steps
-    print("🛑 Shutting down bot gracefully...")
-    await app.updater.stop()
-    await app.stop()
-    await app.shutdown()
-
-if __name__ == "__main__":
-    try:
-        asyncio.run(main())
-    except (KeyboardInterrupt, SystemExit):
-        print("Bot process stopped.")
+    # run_polling automatically handles event loop lifecycle & signals
+    app.run_polling(drop_pending_updates=True)
