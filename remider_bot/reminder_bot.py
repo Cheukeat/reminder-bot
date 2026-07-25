@@ -4,6 +4,8 @@ import random
 import os
 import threading
 import pytz
+import signal
+import sys
 from datetime import datetime, timedelta
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
@@ -590,8 +592,13 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await msg.reply_text(random.choice(confused), parse_mode="Markdown")
 
 if __name__ == "__main__":
+    # Start HTTP Health Server in background thread
     threading.Thread(target=run_server, daemon=True).start()
+    
+    # Build Telegram Application
     app = ApplicationBuilder().token(TOKEN).build()
+    
+    # Register handlers
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("list", list_reminders))
     app.add_handler(CommandHandler("school", list_school))
@@ -599,6 +606,18 @@ if __name__ == "__main__":
     app.add_handler(CommandHandler("personal", list_personal))
     app.add_handler(CallbackQueryHandler(button_handler))
     app.add_handler(MessageHandler(filters.ALL, handle_message))
+
     print("✅ Bot is running! Go test it on Telegram 🚀")
-    # drop_pending_updates=True prevents duplicate instance polling conflicts
-    app.run_polling(drop_pending_updates=True)
+
+    # Graceful shutdown handler for Render SIGTERM signal
+    def handle_sigterm(signum, frame):
+        print("🛑 Received SIGTERM. Shutting down gracefully...")
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, handle_sigterm)
+
+    # Run polling with automatic conflict resolution
+    app.run_polling(
+        drop_pending_updates=True,
+        stop_signals=None  # Allows custom signal handling
+    )
