@@ -17,13 +17,24 @@ DAYS = {
     "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6
 }
 
+DAYS_KH = {
+    "ច័ន្ទ": 0, "អង្គារ": 1, "ពុធ": 2,
+    "ព្រហស្បតិ៍": 3, "សុក្រ": 4, "សៅរ៍": 5, "អាទិត្យ": 6
+}
+
 CATEGORIES = {
     "school": "🎓", "work": "💼", "personal": "👤",
     "health": "💊", "shopping": "🛒", "other": "📌"
 }
 
+CATEGORIES_KH = {
+    "school": "🎓 សាលា", "work": "💼 ការងារ", "personal": "👤 ផ្ទាល់ខ្លួន",
+    "health": "💊 សុខភាព", "shopping": "🛒 ទិញឥវ៉ាន់", "other": "📌 ផ្សេងៗ"
+}
+
 user_reminders = {}
 reminder_counter = {}
+user_lang = {}
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -42,6 +53,12 @@ def run_server():
 def now():
     return datetime.now(TZ)
 
+def detect_language(text):
+    khmer_chars = re.findall(r'[\u1780-\u17FF]', text)
+    if len(khmer_chars) > 2:
+        return "kh"
+    return "en"
+
 def get_next_weekday(target_day):
     today = now()
     days_ahead = target_day - today.weekday()
@@ -49,21 +66,67 @@ def get_next_weekday(target_day):
         days_ahead += 7
     return today + timedelta(days=days_ahead)
 
-def parse_time_smart(text):
-    text = text.lower().strip()
+def parse_time_smart(text, lang="en"):
+    text_lower = text.lower().strip()
 
-    # "in X hours/minutes"
-    match = re.search(r"in (\d+)\s*(hour|hr|minute|min)s?", text)
+    # English: "in X hours/minutes"
+    match = re.search(r"in (\d+)\s*(hour|hr|minute|min)s?", text_lower)
     if match:
         amount = int(match.group(1))
         unit = match.group(2)
         if "hour" in unit or "hr" in unit:
-            return now() + timedelta(hours=amount), None
+            return now() + timedelta(hours=amount)
         else:
-            return now() + timedelta(minutes=amount), None
+            return now() + timedelta(minutes=amount)
 
-    # "tomorrow at X"
-    match = re.search(r"tomorrow\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", text)
+    # Khmer: "ក្នុងរយៈពេល X ម៉ោង/នាទី"
+    match = re.search(r"ក្នុងរយៈពេល\s*(\d+)\s*(ម៉ោង|នាទី)", text)
+    if match:
+        amount = int(match.group(1))
+        unit = match.group(2)
+        if "ម៉ោង" in unit:
+            return now() + timedelta(hours=amount)
+        else:
+            return now() + timedelta(minutes=amount)
+
+    # Khmer: "ម្សិលមិញ/ថ្ងៃស្អែក នៅម៉ោង X"
+    match = re.search(r"ថ្ងៃស្អែក\s*នៅម៉ោង\s*(\d{1,2})(?::(\d{2}))?\s*(ព្រឹក|ល្ងាច|យប់)?", text)
+    if match:
+        hour = int(match.group(1))
+        minute = int(match.group(2) or 0)
+        period = match.group(3)
+        if period and period in ["ល្ងាច", "យប់"] and hour < 12:
+            hour += 12
+        remind_at = (now() + timedelta(days=1)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+        return remind_at
+
+    # Khmer: "ថ្ងៃនេះ នៅម៉ោង X"
+    match = re.search(r"(?:ថ្ងៃនេះ|យប់នេះ)\s*នៅម៉ោង\s*(\d{1,2})(?::(\d{2}))?\s*(ព្រឹក|ល្ងាច|យប់)?", text)
+    if match:
+        hour = int(match.group(1))
+        minute = int(match.group(2) or 0)
+        period = match.group(3)
+        if period and period in ["ល្ងាច", "យប់"] and hour < 12:
+            hour += 12
+        remind_at = now().replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if remind_at < now():
+            remind_at += timedelta(days=1)
+        return remind_at
+
+    # Khmer days: "ថ្ងៃច័ន្ទ នៅម៉ោង X"
+    for day_kh, day_num in DAYS_KH.items():
+        match = re.search(rf"ថ្ងៃ{day_kh}\s*នៅម៉ោង\s*(\d{{1,2}})(?::(\d{{2}}))?\s*(ព្រឹក|ល្ងាច|យប់)?", text)
+        if match:
+            hour = int(match.group(1))
+            minute = int(match.group(2) or 0)
+            period = match.group(3)
+            if period and period in ["ល្ងាច", "យប់"] and hour < 12:
+                hour += 12
+            remind_at = get_next_weekday(day_num).replace(hour=hour, minute=minute, second=0, microsecond=0)
+            return remind_at
+
+    # English: "tomorrow at X"
+    match = re.search(r"tomorrow\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", text_lower)
     if match:
         hour = int(match.group(1))
         minute = int(match.group(2) or 0)
@@ -72,11 +135,10 @@ def parse_time_smart(text):
             hour += 12
         elif period and period == "am" and hour == 12:
             hour = 0
-        remind_at = (now() + timedelta(days=1)).replace(hour=hour, minute=minute, second=0, microsecond=0)
-        return remind_at, None
+        return (now() + timedelta(days=1)).replace(hour=hour, minute=minute, second=0, microsecond=0)
 
-    # "tonight/today at X"
-    match = re.search(r"(?:tonight|today)\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", text)
+    # English: "tonight/today at X"
+    match = re.search(r"(?:tonight|today)\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", text_lower)
     if match:
         hour = int(match.group(1))
         minute = int(match.group(2) or 0)
@@ -88,12 +150,12 @@ def parse_time_smart(text):
         remind_at = now().replace(hour=hour, minute=minute, second=0, microsecond=0)
         if remind_at < now():
             remind_at += timedelta(days=1)
-        return remind_at, None
+        return remind_at
 
-    # "on Monday at X"
+    # English days
     day_match = re.search(
         r"(?:on\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?",
-        text
+        text_lower
     )
     if day_match:
         day_name = day_match.group(1)
@@ -104,11 +166,10 @@ def parse_time_smart(text):
             hour += 12
         elif period and period == "am" and hour == 12:
             hour = 0
-        remind_at = get_next_weekday(DAYS[day_name]).replace(hour=hour, minute=minute, second=0, microsecond=0)
-        return remind_at, None
+        return get_next_weekday(DAYS[day_name]).replace(hour=hour, minute=minute, second=0, microsecond=0)
 
-    # "at X pm/am" or just time
-    match = re.search(r"at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", text)
+    # English: "at X pm"
+    match = re.search(r"at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", text_lower)
     if match:
         hour = int(match.group(1))
         minute = int(match.group(2) or 0)
@@ -120,61 +181,92 @@ def parse_time_smart(text):
         remind_at = now().replace(hour=hour, minute=minute, second=0, microsecond=0)
         if remind_at < now():
             remind_at += timedelta(days=1)
-        return remind_at, None
+        return remind_at
 
-    # just a time like "3pm" or "14:30"
-    match = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)", text)
+    # Khmer: just "នៅម៉ោង X"
+    match = re.search(r"នៅម៉ោង\s*(\d{1,2})(?::(\d{2}))?\s*(ព្រឹក|ល្ងាច|យប់)?", text)
     if match:
         hour = int(match.group(1))
         minute = int(match.group(2) or 0)
         period = match.group(3)
-        if period and period == "pm" and hour != 12:
+        if period and period in ["ល្ងាច", "យប់"] and hour < 12:
             hour += 12
-        elif period and period == "am" and hour == 12:
+        remind_at = now().replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if remind_at < now():
+            remind_at += timedelta(days=1)
+        return remind_at
+
+    # just "3pm" or "14:30"
+    match = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)", text_lower)
+    if match:
+        hour = int(match.group(1))
+        minute = int(match.group(2) or 0)
+        period = match.group(3)
+        if period == "pm" and hour != 12:
+            hour += 12
+        elif period == "am" and hour == 12:
             hour = 0
         remind_at = now().replace(hour=hour, minute=minute, second=0, microsecond=0)
         if remind_at < now():
             remind_at += timedelta(days=1)
-        return remind_at, None
+        return remind_at
 
-    return None, None
+    return None
 
 def detect_category(text):
     text = text.lower()
-    if any(w in text for w in ["class", "homework", "school", "study", "exam", "assignment", "teacher"]):
+    if any(w in text for w in ["class", "homework", "school", "study", "exam", "assignment", "teacher", "សាលា", "មេរៀន", "កិច្ចការ", "ប្រឡង", "គ្រូ"]):
         return "school"
-    if any(w in text for w in ["work", "meeting", "boss", "office", "deadline", "project", "client"]):
+    if any(w in text for w in ["work", "meeting", "boss", "office", "deadline", "project", "ការងារ", "កិច្ចប្រជុំ", "អតិថិជន"]):
         return "work"
-    if any(w in text for w in ["doctor", "medicine", "health", "gym", "workout", "exercise"]):
+    if any(w in text for w in ["doctor", "medicine", "health", "gym", "workout", "ពេទ្យ", "ថ្នាំ", "សុខភាព", "ហាត់ប្រាណ"]):
         return "health"
-    if any(w in text for w in ["buy", "shop", "store", "grocery", "market"]):
+    if any(w in text for w in ["buy", "shop", "store", "grocery", "ទិញ", "ផ្សារ", "ហាង"]):
         return "shopping"
     return "personal"
 
-def cool_confirm(remind_at, category):
+def cool_confirm(remind_at, category, lang="en"):
     emoji = CATEGORIES.get(category, "📌")
     day_name = remind_at.strftime("%A")
     time_str = remind_at.strftime("%I:%M %p")
     date_str = remind_at.strftime("%B %d")
-    responses = [
-        f"⚡ *LOCKED IN!* {emoji}\nReminder set for *{day_name}, {date_str}* at *{time_str}*\nCategory: *{category.title()}*\nI never forget 🐘",
-        f"🎯 *BOOM! Done!* {emoji}\nI'll hit you up on *{day_name}* at *{time_str}* sharp!\nCategory: *{category.title()}* — Go relax 😎",
-        f"🚀 *We're all set!* {emoji}\nReminder locked for *{day_name}, {date_str}* at *{time_str}*\nCategory: *{category.title()}* 💪",
-        f"✨ *Consider it done, boss!* {emoji}\nPinging you on *{day_name}* at *{time_str}*\nCategory: *{category.title()}* 🔥",
-    ]
+
+    if lang == "kh":
+        cat_kh = CATEGORIES_KH.get(category, "📌 ផ្សេងៗ")
+        responses = [
+            f"⚡ *បានកំណត់រួចហើយ!* {emoji}\nខ្ញុំនឹងរំលឹកអ្នកនៅថ្ងៃ *{day_name}, {date_str}* នៅម៉ោង *{time_str}*\nប្រភេទ: *{cat_kh}*\nខ្ញុំមិនភ្លេចទេ 🐘",
+            f"🎯 *រួចរាល់ហើយ!* {emoji}\nខ្ញុំនឹងជូនដំណឹងអ្នកនៅថ្ងៃ *{day_name}* ម៉ោង *{time_str}*\nប្រភេទ: *{cat_kh}* 😎",
+            f"🚀 *បានទទួលហើយ!* {emoji}\nរំលឹកត្រូវបានកំណត់សម្រាប់ *{day_name}, {date_str}* ម៉ោង *{time_str}*\nប្រភេទ: *{cat_kh}* 💪",
+            f"✨ *យល់ព្រមហើយ!* {emoji}\nខ្ញុំនឹង ping អ្នកនៅថ្ងៃ *{day_name}* ម៉ោង *{time_str}*\nប្រភេទ: *{cat_kh}* 🔥",
+        ]
+    else:
+        responses = [
+            f"⚡ *LOCKED IN!* {emoji}\nReminder set for *{day_name}, {date_str}* at *{time_str}*\nCategory: *{category.title()}*\nI never forget 🐘",
+            f"🎯 *BOOM! Done!* {emoji}\nI'll hit you up on *{day_name}* at *{time_str}* sharp!\nCategory: *{category.title()}* — Go relax 😎",
+            f"🚀 *We're all set!* {emoji}\nReminder locked for *{day_name}, {date_str}* at *{time_str}*\nCategory: *{category.title()}* 💪",
+            f"✨ *Consider it done!* {emoji}\nPinging you on *{day_name}* at *{time_str}*\nCategory: *{category.title()}* 🔥",
+        ]
     return random.choice(responses)
 
-def cool_reminder_fired(text, category="personal"):
+def cool_reminder_fired(text, category="personal", lang="en"):
     emoji = CATEGORIES.get(category, "📌")
-    responses = [
-        f"🔔 *HEY! Wake up!* {emoji}\n\nYou asked me to remind you:\n_{text}_\n\nNow go get it done! 💪",
-        f"⏰ *DING DING DING!* {emoji}\n\nReminder:\n_{text}_\n\nYou got this! 🚀",
-        f"👋 *Psst... hey you!* {emoji}\n\nDon't forget:\n_{text}_\n\nI did my job, now do yours 😄",
-        f"🚨 *REMINDER TIME!* {emoji}\n\n_{text}_\n\nYou set this for a reason — go do it! 🔥",
-    ]
+    if lang == "kh":
+        responses = [
+            f"🔔 *អូ! ដល់ម៉ោងហើយ!* {emoji}\n\nអ្នកបានសុំឱ្យខ្ញុំរំលឹក:\n_{text}_\n\nទៅធ្វើវាឥឡូវនេះ! 💪",
+            f"⏰ *ដល់ម៉ោងហើយ!* {emoji}\n\nការរំលឹក:\n_{text}_\n\nអ្នកធ្វើបាន! 🚀",
+            f"👋 *សួស្តី! ចាំអ្នកស្អែក!* {emoji}\n\nកុំភ្លេច:\n_{text}_\n\nខ្ញុំបានធ្វើការរបស់ខ្ញុំហើយ 😄",
+            f"🚨 *ម៉ោងរំលឹកមកដល់!* {emoji}\n\n_{text}_\n\nអ្នកកំណត់វាដោយមានហេតុផល — ទៅធ្វើ! 🔥",
+        ]
+    else:
+        responses = [
+            f"🔔 *HEY! Wake up!* {emoji}\n\nYou asked me to remind you:\n_{text}_\n\nNow go get it done! 💪",
+            f"⏰ *DING DING DING!* {emoji}\n\nReminder:\n_{text}_\n\nYou got this! 🚀",
+            f"👋 *Psst... hey you!* {emoji}\n\nDon't forget:\n_{text}_\n\nI did my job, now do yours 😄",
+            f"🚨 *REMINDER TIME!* {emoji}\n\n_{text}_\n\nYou set this for a reason — go do it! 🔥",
+        ]
     return random.choice(responses)
 
-def add_reminder(chat_id, text, remind_at, task, category="personal", media=None):
+def add_reminder(chat_id, text, remind_at, task, category="personal", media=None, lang="en"):
     if chat_id not in user_reminders:
         user_reminders[chat_id] = {}
         reminder_counter[chat_id] = 0
@@ -186,7 +278,8 @@ def add_reminder(chat_id, text, remind_at, task, category="personal", media=None
         "time": remind_at,
         "task": task,
         "category": category,
-        "media": media
+        "media": media,
+        "lang": lang
     }
     return rid
 
@@ -202,37 +295,59 @@ def remove_reminder(chat_id, rid):
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = update.message.from_user.first_name
     await update.message.reply_text(
-        f"👋 *Yo {name}! I'm your personal Reminder Bot!*\n\n"
-        "Here's what I can do:\n\n"
-        "⏰ *By time:*\n`remind me about homework at 6pm`\n\n"
-        "📅 *By day:*\n`remind me on Monday at 11pm`\n\n"
-        "🧠 *Smart:*\n`remind me tomorrow at 9am`\n`remind me in 2 hours`\n`remind me tonight at 8pm`\n\n"
-        "🏷 *Auto categories:* school 🎓 work 💼 health 💊\n\n"
-        "📋 *See reminders:* /list\n"
-        "🎓 *School only:* /school\n"
-        "💼 *Work only:* /work\n"
-        "👤 *Personal only:* /personal\n\n"
-        "📨 *Forward any message or photo* and I'll remind you!\n\n"
-        "I don't sleep and I _never_ forget 😎⚡",
+        f"👋 *សួស្តី {name}! ខ្ញុំជា Reminder Bot របស់អ្នក!*\n\n"
+        f"*Hello {name}! I'm your personal Reminder Bot!*\n\n"
+        "━━━━━━━━━━━━━━━━\n"
+        "🇰🇭 *ភាសាខ្មែរ:*\n"
+        "⏰ `រំលឹកខ្ញុំអំពីកិច្ចការ នៅម៉ោង 6ល្ងាច`\n"
+        "📅 `រំលឹកខ្ញុំថ្ងៃច័ន្ទ នៅម៉ោង 9ព្រឹក`\n"
+        "🧠 `រំលឹកខ្ញុំថ្ងៃស្អែក នៅម៉ោង 8ព្រឹក`\n"
+        "⚡ `រំលឹកខ្ញុំក្នុងរយៈពេល 2 ម៉ោង`\n\n"
+        "━━━━━━━━━━━━━━━━\n"
+        "🇬🇧 *English:*\n"
+        "⏰ `remind me about homework at 6pm`\n"
+        "📅 `remind me on Monday at 9am`\n"
+        "🧠 `remind me tomorrow at 8am`\n"
+        "⚡ `remind me in 2 hours`\n\n"
+        "━━━━━━━━━━━━━━━━\n"
+        "📋 /list — មើលការរំលឹក / See reminders\n"
+        "🎓 /school — សាលា / School\n"
+        "💼 /work — ការងារ / Work\n"
+        "👤 /personal — ផ្ទាល់ខ្លួន / Personal\n\n"
+        "📨 *Forward សារ ឬ រូបភាព ណាមួយ!*\n"
+        "📨 *Forward any message or photo!*\n\n"
+        "ខ្ញុំមិនដែលភ្លេចទេ 😎⚡ I never forget!",
         parse_mode="Markdown"
     )
 
 async def list_reminders(update: Update, context: ContextTypes.DEFAULT_TYPE, filter_cat=None):
     chat_id = update.message.chat_id
+    lang = user_lang.get(chat_id, "en")
     all_reminders = user_reminders.get(chat_id, {})
     reminders = {k: v for k, v in all_reminders.items() if filter_cat is None or v.get("category") == filter_cat}
 
     if not reminders:
-        cat_text = f" *{filter_cat.title()}*" if filter_cat else ""
-        await update.message.reply_text(
-            f"📭 *No{cat_text} reminders found!*\n\nSet one like:\n`remind me about class at 8am`",
-            parse_mode="Markdown"
-        )
+        if lang == "kh":
+            cat_text = f" *{CATEGORIES_KH.get(filter_cat, filter_cat)}*" if filter_cat else ""
+            await update.message.reply_text(
+                f"📭 *មិនមានការរំលឹក{cat_text}ទេ!*\n\nកំណត់ការរំលឹកដូចជា:\n`រំលឹកខ្ញុំអំពីថ្នាក់ នៅម៉ោង 8ព្រឹក`",
+                parse_mode="Markdown"
+            )
+        else:
+            cat_text = f" *{filter_cat.title()}*" if filter_cat else ""
+            await update.message.reply_text(
+                f"📭 *No{cat_text} reminders found!*\n\nSet one like:\n`remind me about class at 8am`",
+                parse_mode="Markdown"
+            )
         return
 
     keyboard = []
-    cat_text = f" — {filter_cat.title()}" if filter_cat else ""
-    msg = f"📋 *Your Reminders{cat_text} ({len(reminders)} total):*\n\n"
+    if lang == "kh":
+        cat_text = f" — {CATEGORIES_KH.get(filter_cat, '')}" if filter_cat else ""
+        msg = f"📋 *ការរំលឹករបស់អ្នក{cat_text} ({len(reminders)} សរុប):*\n\n"
+    else:
+        cat_text = f" — {filter_cat.title()}" if filter_cat else ""
+        msg = f"📋 *Your Reminders{cat_text} ({len(reminders)} total):*\n\n"
 
     for rid, r in reminders.items():
         time_str = r["time"].strftime("%A, %b %d at %I:%M %p")
@@ -240,9 +355,13 @@ async def list_reminders(update: Update, context: ContextTypes.DEFAULT_TYPE, fil
         cat = r.get("category", "personal")
         emoji = CATEGORIES.get(cat, "📌")
         msg += f"{emoji} *#{rid}* — {short_text}\n⏰ _{time_str}_\n\n"
-        keyboard.append([InlineKeyboardButton(f"🗑 Delete #{rid} — {short_text}", callback_data=f"delete_{rid}")])
+        if lang == "kh":
+            keyboard.append([InlineKeyboardButton(f"🗑 លុប #{rid} — {short_text}", callback_data=f"delete_{rid}")])
+        else:
+            keyboard.append([InlineKeyboardButton(f"🗑 Delete #{rid} — {short_text}", callback_data=f"delete_{rid}")])
 
-    keyboard.append([InlineKeyboardButton("✅ Done", callback_data="close")])
+    done_text = "✅ បានហើយ" if lang == "kh" else "✅ Done"
+    keyboard.append([InlineKeyboardButton(done_text, callback_data="close")])
     await update.message.reply_text(msg, parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def list_school(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -258,6 +377,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     chat_id = query.message.chat_id
+    lang = user_lang.get(chat_id, "en")
 
     if query.data == "close":
         await query.message.delete()
@@ -267,47 +387,49 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         rid = int(query.data.split("_")[1])
         success = remove_reminder(chat_id, rid)
         if success:
-            deleted_msgs = [
-                f"🗑 *Poof! Reminder #{rid} is gone!*\nVanished into thin air 💨",
-                f"✂️ *Snipped! Reminder #{rid} deleted!*\nOne less thing to worry about 😌",
-                f"💥 *Reminder #{rid} has been destroyed!*\nGone. Deleted. Bye bye 👋",
-            ]
+            if lang == "kh":
+                deleted_msgs = [
+                    f"🗑 *ការរំលឹក #{rid} បានលុបហើយ!*\nបាត់ទៅក្នុងខ្យល់ 💨",
+                    f"✂️ *ការរំលឹក #{rid} ត្រូវបានដកចេញ!*\nអ្នកមានរឿងតិចមួយទៀត 😌",
+                    f"💥 *ការរំលឹក #{rid} ត្រូវបានបំផ្លាញ!*\nបាត់ លុប អាឡូ 👋",
+                ]
+            else:
+                deleted_msgs = [
+                    f"🗑 *Poof! Reminder #{rid} is gone!*\nVanished into thin air 💨",
+                    f"✂️ *Snipped! Reminder #{rid} deleted!*\nOne less thing to worry about 😌",
+                    f"💥 *Reminder #{rid} has been destroyed!*\nGone. Deleted. Bye bye 👋",
+                ]
             await query.edit_message_text(random.choice(deleted_msgs), parse_mode="Markdown")
         else:
-            await query.edit_message_text("⚠️ Couldn't find that reminder!")
+            msg = "⚠️ រកមិនឃើញការរំលឹក!" if lang == "kh" else "⚠️ Couldn't find that reminder!"
+            await query.edit_message_text(msg)
 
-    elif query.data.startswith("cat_"):
-        parts = query.data.split("_")
-        cat = parts[1]
-        rid = int(parts[2])
-        if chat_id in user_reminders and rid in user_reminders[chat_id]:
-            user_reminders[chat_id][rid]["category"] = cat
-            remind_at = user_reminders[chat_id][rid]["time"]
-            await query.edit_message_text(cool_confirm(remind_at, cat), parse_mode="Markdown")
-
-    elif query.data.startswith("fwd_"):
-        parts = query.data.split("_", 2)
-        action = parts[1]
-        rid = int(parts[2])
-        if action == "settime":
+    elif query.data.startswith("fwd_settime_"):
+        rid = int(query.data.split("_")[2])
+        if lang == "kh":
+            await query.edit_message_text(
+                "⏰ *នៅពេលណាដែលខ្ញុំត្រូវរំលឹកអ្នក?*\n\nប្រាប់ខ្ញុំដូចជា:\n`ថ្ងៃស្អែក នៅម៉ោង 9ព្រឹក`\n`ក្នុងរយៈពេល 2 ម៉ោង`\n`ថ្ងៃច័ន្ទ នៅម៉ោង 6ល្ងាច`",
+                parse_mode="Markdown"
+            )
+        else:
             await query.edit_message_text(
                 "⏰ *When should I remind you?*\n\nTell me like:\n`tomorrow at 9am`\n`in 2 hours`\n`Monday at 6pm`",
                 parse_mode="Markdown"
             )
-            context.user_data["pending_forward_rid"] = rid
+        context.user_data["pending_forward_rid"] = rid
 
-async def send_reminder_task(context, chat_id, text, delay, rid, media=None):
+async def send_reminder_task(context, chat_id, text, delay, rid, media=None, lang="en"):
     await asyncio.sleep(delay)
     r = user_reminders.get(chat_id, {}).get(rid, {})
     category = r.get("category", "personal")
+    lang = r.get("lang", lang)
 
     await context.bot.send_message(
         chat_id=chat_id,
-        text=cool_reminder_fired(text, category),
+        text=cool_reminder_fired(text, category, lang),
         parse_mode="Markdown"
     )
 
-    # Resend the forwarded media if any
     if media:
         media_type = media.get("type")
         file_id = media.get("file_id")
@@ -335,49 +457,62 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = update.message
     chat_id = msg.chat_id
     text = msg.text or msg.caption or ""
+    lang = detect_language(text)
+    user_lang[chat_id] = lang
 
-    # Handle forwarded messages with media
-    if getattr(msg, "forward_origin", None) or getattr(msg, "forward_date", None):
+    # Handle forwarded messages
+    if msg.forward_date or msg.forward_from or msg.forward_from_chat:
         media = None
-        media_text = text or "forwarded message"
+        media_text = text or ("សារដែលបានបញ្ជូន" if lang == "kh" else "forwarded message")
 
         if msg.photo:
             media = {"type": "photo", "file_id": msg.photo[-1].file_id, "caption": msg.caption or ""}
-            media_text = msg.caption or "📷 Photo"
+            media_text = msg.caption or ("📷 រូបភាព" if lang == "kh" else "📷 Photo")
         elif msg.video:
             media = {"type": "video", "file_id": msg.video.file_id, "caption": msg.caption or ""}
-            media_text = msg.caption or "🎥 Video"
+            media_text = msg.caption or ("🎥 វីដេអូ" if lang == "kh" else "🎥 Video")
         elif msg.document:
             media = {"type": "document", "file_id": msg.document.file_id, "caption": msg.caption or ""}
-            media_text = msg.caption or "📄 Document"
+            media_text = msg.caption or ("📄 ឯកសារ" if lang == "kh" else "📄 Document")
         elif msg.audio:
             media = {"type": "audio", "file_id": msg.audio.file_id, "caption": msg.caption or ""}
-            media_text = msg.caption or "🎵 Audio"
+            media_text = msg.caption or ("🎵 មាគ៌" if lang == "kh" else "🎵 Audio")
         elif msg.voice:
             media = {"type": "voice", "file_id": msg.voice.file_id}
-            media_text = "🎤 Voice message"
+            media_text = "🎤 សារជាសម្លេង" if lang == "kh" else "🎤 Voice message"
         elif msg.sticker:
             media = {"type": "sticker", "file_id": msg.sticker.file_id}
             media_text = "🎭 Sticker"
 
-        rid = add_reminder(chat_id, media_text, now(), None, "personal", media)
+        rid = add_reminder(chat_id, media_text, now(), None, "personal", media, lang)
         context.user_data["pending_forward_rid"] = rid
         context.user_data["pending_forward_text"] = media_text
         context.user_data["pending_forward_media"] = media
 
-        keyboard = [[InlineKeyboardButton("⏰ Set reminder time", callback_data=f"fwd_settime_{rid}")]]
-        await msg.reply_text(
-            f"📨 *Got your forwarded message!*\n\n"
-            f"Content: _{media_text[:50]}_\n\n"
-            f"When should I remind you about this?",
-            parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup(keyboard)
-        )
+        btn_text = "⏰ កំណត់ម៉ោងរំលឹក" if lang == "kh" else "⏰ Set reminder time"
+        keyboard = [[InlineKeyboardButton(btn_text, callback_data=f"fwd_settime_{rid}")]]
+
+        if lang == "kh":
+            await msg.reply_text(
+                f"📨 *បានទទួលសារដែលបញ្ជូនរបស់អ្នក!*\n\n"
+                f"មាតិកា: _{media_text[:50]}_\n\n"
+                f"នៅពេលណាដែលខ្ញុំត្រូវរំលឹកអ្នក?",
+                parse_mode="Markdown",
+                reply_markup=InlineKeyboardMarkup(keyboard)
+            )
+        else:
+            await msg.reply_text(
+                f"📨 *Got your forwarded message!*\n\n"
+                f"Content: _{media_text[:50]}_\n\n"
+                f"When should I remind you about this?",
+                parse_mode="Markdown",
+                reply_markup=InlineKeyboardMarkup(keyboard)
+            )
         return
 
-    # Handle pending forward time input
+    # Handle pending forward time
     if "pending_forward_rid" in context.user_data:
-        remind_at, _ = parse_time_smart(text)
+        remind_at = parse_time_smart(text, lang)
         if remind_at:
             rid = context.user_data.pop("pending_forward_rid")
             fwd_text = context.user_data.pop("pending_forward_text", "your forwarded message")
@@ -389,39 +524,63 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 user_reminders[chat_id][rid]["time"] = remind_at
                 user_reminders[chat_id][rid]["category"] = category
                 user_reminders[chat_id][rid]["media"] = fwd_media
-                task = asyncio.create_task(send_reminder_task(context, chat_id, fwd_text, delay, rid, fwd_media))
+                user_reminders[chat_id][rid]["lang"] = lang
+                task = asyncio.create_task(send_reminder_task(context, chat_id, fwd_text, delay, rid, fwd_media, lang))
                 user_reminders[chat_id][rid]["task"] = task
-                await msg.reply_text(cool_confirm(remind_at, category), parse_mode="Markdown")
+                await msg.reply_text(cool_confirm(remind_at, category, lang), parse_mode="Markdown")
         else:
-            await msg.reply_text(
-                "🤔 *Didn't catch that time!*\nTry: `tomorrow at 9am` or `in 2 hours` or `Monday at 6pm`",
-                parse_mode="Markdown"
-            )
+            if lang == "kh":
+                await msg.reply_text(
+                    "🤔 *ខ្ញុំមិនយល់ម៉ោងនោះទេ!*\nសាកល្បង: `ថ្ងៃស្អែក នៅម៉ោង 9ព្រឹក` ឬ `ក្នុងរយៈពេល 2 ម៉ោង`",
+                    parse_mode="Markdown"
+                )
+            else:
+                await msg.reply_text(
+                    "🤔 *Didn't catch that time!*\nTry: `tomorrow at 9am` or `in 2 hours`",
+                    parse_mode="Markdown"
+                )
         return
 
-    # Detect reminder intent
-    remind_match = re.search(r"remind me", text, re.IGNORECASE)
-    if remind_match:
-        remind_at, _ = parse_time_smart(text)
+    # Detect reminder intent - English
+    remind_en = re.search(r"remind me", text, re.IGNORECASE)
+    # Detect reminder intent - Khmer
+    remind_kh = re.search(r"រំលឹកខ្ញុំ|ជួយរំលឹក|រំលឹកអំពី", text)
+
+    if remind_en or remind_kh:
+        remind_at = parse_time_smart(text, lang)
         if remind_at:
             category = detect_category(text)
             delay = (remind_at - now()).total_seconds()
-            rid = add_reminder(chat_id, text, remind_at, None, category)
-            task = asyncio.create_task(send_reminder_task(context, chat_id, text, delay, rid))
+            rid = add_reminder(chat_id, text, remind_at, None, category, lang=lang)
+            task = asyncio.create_task(send_reminder_task(context, chat_id, text, delay, rid, lang=lang))
             user_reminders[chat_id][rid]["task"] = task
-            await msg.reply_text(cool_confirm(remind_at, category), parse_mode="Markdown")
+            await msg.reply_text(cool_confirm(remind_at, category, lang), parse_mode="Markdown")
         else:
-            await msg.reply_text(
-                "🤔 *When should I remind you?*\n\nTry:\n`remind me about class tomorrow at 9am`\n`remind me in 2 hours`\n`remind me on Monday at 6pm`",
-                parse_mode="Markdown"
-            )
+            if lang == "kh":
+                await msg.reply_text(
+                    "🤔 *នៅពេលណាដែលខ្ញុំត្រូវរំលឹកអ្នក?*\n\nសាកល្បង:\n`រំលឹកខ្ញុំអំពីថ្នាក់ ថ្ងៃស្អែក នៅម៉ោង 9ព្រឹក`\n`រំលឹកខ្ញុំក្នុងរយៈពេល 2 ម៉ោង`\n`រំលឹកខ្ញុំថ្ងៃច័ន្ទ នៅម៉ោង 6ល្ងាច`",
+                    parse_mode="Markdown"
+                )
+            else:
+                await msg.reply_text(
+                    "🤔 *When should I remind you?*\n\nTry:\n`remind me about class tomorrow at 9am`\n`remind me in 2 hours`\n`remind me on Monday at 6pm`",
+                    parse_mode="Markdown"
+                )
         return
 
-    confused = [
-        "🤖 *Beep boop... I don't get that!*\n\nTry:\n`remind me about class at 8am`\n`remind me tomorrow at 9pm`\n`remind me in 30 minutes`",
-        "😅 *Uhh what?*\n\nI only speak reminders!\nTry:\n`remind me about gym at 6pm`",
-        "🧐 *I'm confused!*\n\nHere's what works:\n`remind me about math at 9am`\n`remind me on Friday at 8pm`",
-    ]
+    # Confused response
+    if lang == "kh":
+        confused = [
+            "🤖 *ខ្ញុំមិនយល់ទេ!*\n\nសាកល្បង:\n`រំលឹកខ្ញុំអំពីថ្នាក់ នៅម៉ោង 8ព្រឹក`\n`រំលឹកខ្ញុំថ្ងៃច័ន្ទ នៅម៉ោង 7ល្ងាច`",
+            "😅 *អ្វីនោះ?*\n\nខ្ញុំតែយល់ការរំលឹក!\nសាកល្បង:\n`រំលឹកខ្ញុំអំពីកិច្ចការ នៅម៉ោង 6ល្ងាច`",
+            "🧐 *ខ្ញុំច្របូកច្របល់!*\n\nដែលដំណើរការ:\n`រំលឹកខ្ញុំអំពីគណិត នៅម៉ោង 9ព្រឹក`",
+        ]
+    else:
+        confused = [
+            "🤖 *Beep boop... I don't get that!*\n\nTry:\n`remind me about class at 8am`\n`remind me tomorrow at 9pm`",
+            "😅 *Uhh what?*\n\nI only speak reminders!\nTry:\n`remind me about gym at 6pm`",
+            "🧐 *I'm confused!*\n\nHere's what works:\n`remind me about math at 9am`\n`remind me on Friday at 8pm`",
+        ]
     await msg.reply_text(random.choice(confused), parse_mode="Markdown")
 
 if __name__ == "__main__":
