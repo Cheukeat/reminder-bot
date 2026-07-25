@@ -8,16 +8,16 @@ ENV PYTHONUNBUFFERED=1
 # Set the working directory inside the container
 WORKDIR /app
 
-# Copy dependency definition first for Docker layer caching
+# Copy requirement definition first to leverage Docker layer caching
 COPY requirements.txt .
 
-# Install dependencies without cache
+# Install dependencies without local package caching
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy all project files into the container
+# Copy all project files into the working directory
 COPY . .
 
-# Expose port for Render HTTP health checks
+# Expose port 8080 for Render HTTP health checks
 EXPOSE 8080
 
 # Command to launch the Telegram bot
