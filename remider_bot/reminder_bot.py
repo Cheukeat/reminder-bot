@@ -215,7 +215,7 @@ def add_reminder(chat_id, text, remind_at, task, category="personal", media=None
     return rid
 
 # ---------------------------------------------------------------------------
-# 4. Telegram Bot Handlers & Custom Error Guard
+# 4. Telegram Bot Handlers & Error Guard
 # ---------------------------------------------------------------------------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = update.message.from_user.first_name
@@ -284,9 +284,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("⚠️ An error occurred while processing your reminder. Please try again!")
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Silently handles deployment overlap conflicts without throwing crashes."""
+    """Silently catches deployment overlap conflicts without crashing the process."""
     if isinstance(context.error, Conflict):
-        logger.warning("Deployment conflict detected during polling handover. Resolving automatically...")
+        logger.warning("Deployment conflict detected during polling handoff. Resolving automatically...")
     else:
         logger.error("Exception while handling an update:", exc_info=context.error)
 
@@ -300,14 +300,12 @@ async def main():
     # Build Application
     app = ApplicationBuilder().token(TOKEN).build()
 
-    # Register Handlers
+    # Register Handlers BEFORE initialize
     app.add_handler(CommandHandler("start", start))
     app.add_handler(MessageHandler(filters.ALL, handle_message))
-    
-    # Register Custom Error Handler
     app.add_error_handler(error_handler)
 
-    # Initialize and reset stale session locks
+    # Initialize application and clear stale updates/webhooks
     await app.initialize()
     await app.bot.delete_webhook(drop_pending_updates=True)
 
