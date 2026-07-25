@@ -91,14 +91,6 @@ def detect_language(text):
     khmer_chars = re.findall(r'[\u1780-\u17FF]', text)
     return "kh" if len(khmer_chars) > 2 else "en"
 
-def get_next_weekday(target_day):
-    """Calculates the date for the next target weekday."""
-    today = now()
-    days_ahead = target_day - today.weekday()
-    if days_ahead <= 0:
-        days_ahead += 7
-    return today + timedelta(days=days_ahead)
-
 def parse_time_smart(text, lang="en"):
     """Parses English and Khmer time strings into a future datetime object."""
     text_lower = text.lower().strip()
@@ -298,12 +290,12 @@ if __name__ == "__main__":
     # Build Application
     app = ApplicationBuilder().token(TOKEN).build()
 
-    # Register Handlers & Error Handler
+    # Register Handlers & Error Handler BEFORE starting polling
     app.add_handler(CommandHandler("start", start))
     app.add_handler(MessageHandler(filters.ALL, handle_message))
     app.add_error_handler(error_handler)
 
     print("✅ Bot is running! Go test it on Telegram 🚀")
 
-    # run_polling automatically handles event loop lifecycle & signals
+    # run_polling handles lifecycle & drops stale updates on startup
     app.run_polling(drop_pending_updates=True)
