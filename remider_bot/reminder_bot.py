@@ -273,42 +273,38 @@ async def send_reminder_task(context, chat_id, text, delay, rid, media=None, lan
     if chat_id in user_reminders and rid in user_reminders[chat_id]:
         del user_reminders[chat_id][rid]
 
-async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    try:
-        msg = update.message
-        if not msg:
-            return
-
-        chat_id = msg.chat_id
-        text = msg.text or msg.caption or ""
-        lang = detect_language(text)
-        user_lang[chat_id] = lang
-
-        remind_at = parse_time_smart(text, lang)
-        if remind_at:
-            category = detect_category(text)
-            delay = (remind_at - now()).total_seconds()
-            if delay <= 0:
-                delay = 1  # Minimum delay buffer
-            
-            rid = add_reminder(chat_id, text, remind_at, None, category, lang=lang)
-            task = asyncio.create_task(send_reminder_task(context, chat_id, text, delay, rid, lang=lang))
-            user_reminders[chat_id][rid]["task"] = task
-            await msg.reply_text(cool_confirm(remind_at, category, lang), parse_mode="Markdown")
-        else:
-            if lang == "kh":
-                await msg.reply_text("🤔 *ខ្ញុំមិនយល់ម៉ោងនោះទេ!* សូមបញ្ជាក់ម៉ោង (ឧទាហរណ៍: `រំលឹកខ្ញុំអំពីកិច្ចការ នៅម៉ោង 6:45ល្ងាច`)", parse_mode="Markdown")
-            else:
-                await msg.reply_text("🤔 *Didn't catch that time!* Please specify a time (e.g., `remind me about homework at 6:45pm`).", parse_mode="Markdown")
-    except Exception as e:
-        print(f"Error handling message: {e}")
-        await update.message.reply_text("⚠️ An error occurred while processing your reminder. Please try again!")
-
-if __name__ == "__main__":
+async def main():
+    """Main asynchronous entry point ensuring clean Telegram connection reset."""
+    # Start HTTP Health Server in background thread
     threading.Thread(target=run_server, daemon=True).start()
+    
+    # Build Telegram Application
     app = ApplicationBuilder().token(TOKEN).build()
+    
+    # Register handlers
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("list", list_reminders))
+    app.add_handler(CommandHandler("school", list_school))
+    app.add_handler(CommandHandler("work", list_work))
+    app.add_handler(CommandHandler("personal", list_personal))
+    app.add_handler(CallbackQueryHandler(button_handler))
     app.add_handler(MessageHandler(filters.ALL, handle_message))
+
+    # Initialize the app and forcefully clear any existing webhook/polling sessions
+    await app.initialize()
+    await app.bot.delete_webhook(drop_pending_updates=True)
     
     print("✅ Bot is running! Go test it on Telegram 🚀")
-    app.run_polling(drop_pending_updates=True)
+
+    # Start polling
+    await app.start()
+    await app.updater.start_polling(drop_pending_updates=True)
+    
+    # Keep the event loop running
+    await asyncio.Event().wait()
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except (KeyboardInterrupt, SystemExit):
+        print("Bot stopped cleanly.")
