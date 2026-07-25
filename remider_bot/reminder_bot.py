@@ -135,18 +135,43 @@ def parse_time_smart(text, lang="en"):
             hour = 0
         return (now() + timedelta(days=1)).replace(hour=hour, minute=minute, second=0, microsecond=0)
 
-    # Standard time parsing (e.g. "at 6:45pm", "at 6pm", "នៅម៉ោង 6:45ល្ងាច")
-    match = re.search(r"(?:at|នៅម៉ោង)?\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm|ព្រឹក|ល្ងាច|យប់)?", text_lower)
-    if match and match.group(1):
+    # Khmer attached time: "នៅម៉ោង 6ល្ងាច", "6:45ល្ងាច", "6ល្ងាច", "6ព្រឹក"
+    match = re.search(r"(?:នៅម៉ោង)?\s*(\d{1,2})(?::(\d{2}))?\s*(ព្រឹក|ល្ងាច|យប់)", text)
+    if match:
         hour = int(match.group(1))
         minute = int(match.group(2) or 0)
         period = match.group(3)
-        
-        if period and period in ["pm", "ល្ងាច", "យប់"] and hour != 12:
+        if period in ["ល្ងាច", "យប់"] and hour < 12:
             hour += 12
-        elif period and period in ["am", "ព្រឹក"] and hour == 12:
+        elif period == "ព្រឹក" and hour == 12:
             hour = 0
 
+        remind_at = now().replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if remind_at <= now():
+            remind_at += timedelta(days=1)
+        return remind_at
+
+    # Standard English time parsing: "at 6pm", "6:45pm", "6pm"
+    match = re.search(r"(?:at)?\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)", text_lower)
+    if match:
+        hour = int(match.group(1))
+        minute = int(match.group(2) or 0)
+        period = match.group(3)
+        if period == "pm" and hour != 12:
+            hour += 12
+        elif period == "am" and hour == 12:
+            hour = 0
+
+        remind_at = now().replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if remind_at <= now():
+            remind_at += timedelta(days=1)
+        return remind_at
+
+    # Generic numbers fallback (e.g. "at 18:00" or "នៅម៉ោង 18")
+    match = re.search(r"(?:at|នៅម៉ោង)\s*(\d{1,2})(?::(\d{2}))?", text_lower)
+    if match:
+        hour = int(match.group(1))
+        minute = int(match.group(2) or 0)
         remind_at = now().replace(hour=hour, minute=minute, second=0, microsecond=0)
         if remind_at <= now():
             remind_at += timedelta(days=1)
@@ -214,12 +239,12 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"*Hello {name}! I'm your personal Reminder Bot!*\n\n"
         "━━━━━━━━━━━━━━━━\n"
         "🇰🇭 *ភាសាខ្មែរ:*\n"
-        "⏰ `រំលឹកខ្ញុំអំពីកិច្ចការ នៅម៉ោង 6:45ល្ងាច`\n"
+        "⏰ `រំលឹកខ្ញុំអំពីកិច្ចការ នៅម៉ោង 6ល្ងាច`\n"
         "📅 `រំលឹកខ្ញុំថ្ងៃស្អែក នៅម៉ោង 8ព្រឹក`\n"
         "⚡ `រំលឹកខ្ញុំក្នុងរយៈពេល 2 ម៉ោង`\n\n"
         "━━━━━━━━━━━━━━━━\n"
         "🇬🇧 *English:*\n"
-        "⏰ `remind me about homework at 6:45pm`\n"
+        "⏰ `remind me about homework at 6pm`\n"
         "🧠 `remind me tomorrow at 8am`\n"
         "⚡ `remind me in 2 hours`\n\n"
         "ខ្ញុំមិនដែលភ្លេចទេ 😎⚡ I never forget!",
@@ -266,12 +291,15 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await msg.reply_text(cool_confirm(remind_at, category, lang), parse_mode="Markdown")
         else:
             if lang == "kh":
-                await msg.reply_text("🤔 *ខ្ញុំមិនយល់ម៉ោងនោះទេ!* សូមបញ្ជាក់ម៉ោង (ឧទាហរណ៍: `រំលឹកខ្ញុំអំពីកិច្ចការ នៅម៉ោង 6:45ល្ងាច`)", parse_mode="Markdown")
+                await msg.reply_text("🤔 *ខ្ញុំមិនយល់ម៉ោងនោះទេ!* សូមបញ្ជាក់ម៉ោង (ឧទាហរណ៍: `រំលឹកខ្ញុំអំពីកិច្ចការ នៅម៉ោង 6ល្ងាច`)", parse_mode="Markdown")
             else:
-                await msg.reply_text("🤔 *Didn't catch that time!* Please specify a time (e.g., `remind me about homework at 6:45pm`).", parse_mode="Markdown")
+                await msg.reply_text("🤔 *Didn't catch that time!* Please specify a time (e.g., `remind me about homework at 6pm`).", parse_mode="Markdown")
     except Exception as e:
         logger.error(f"Error handling message: {e}")
-        await update.message.reply_text("⚠️ An error occurred while processing your reminder. Please try again!")
+        try:
+            await update.message.reply_text("⚠️ An error occurred while processing your reminder. Please try again!")
+        except Exception:
+            pass
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Silently handles deployment overlap conflicts without throwing crashes."""
