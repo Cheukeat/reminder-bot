@@ -23,17 +23,16 @@ DAYS = {
 }
 DAYS_KH = {
     "ច័ន្ទ": 0, "អង្គារ": 1, "ពុធ": 2,
-    "ពរហស្បតិ៍": 3, "សុក្រ": 4, "សៅរ៍": 5, "អាទិត្យ": 6
+    "ព្រហស្បតិ៍": 3, "សុក្រ": 4, "សៅរ៍": 5, "អាទិត្យ": 6
 }
 
-# Fixed: Removed trailing spaces from keys
 CATEGORIES = {
-    "school": "", "work": "💼", "personal": "👤",
+    "school": "🎓", "work": "💼", "personal": "👤",
     "health": "💊", "shopping": "🛒", "other": "📌"
 }
 CATEGORIES_KH = {
-    "school": "🎓 សាលា", "work": " ការងារ", "personal": " ផ្ទាល់ខ្លួន",
-    "health": "💊 សុខភាព", "shopping": " ទិញឥវ៉ាន់", "other": "📌 ផ្េងៗ"
+    "school": "🎓 សាលា", "work": "💼 ការងារ", "personal": "👤 ផ្ទាល់ខ្លួន",
+    "health": "💊 សុខភាព", "shopping": "🛒 ទិញឥវ៉ាន់", "other": "📌 ផ្សេងៗ"
 }
 
 user_reminders = {}
@@ -41,6 +40,7 @@ reminder_counter = {}
 user_lang = {}
 
 
+# ── Health Check Server ──────────────────────────────────────────────────────
 class HealthCheckHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -60,6 +60,7 @@ def run_server():
     HTTPServer(("0.0.0.0", port), HealthCheckHandler).serve_forever()
 
 
+# ── Helpers ──────────────────────────────────────────────────────────────────
 def now():
     return datetime.now(TZ)
 
@@ -98,7 +99,7 @@ def parse_time_smart(text, lang="en"):
         amount = int(match.group(1))
         return now() + timedelta(hours=amount) if "ម៉ោង" in match.group(2) else now() + timedelta(minutes=amount)
 
-    # Khmer: "ថ្ងៃស្ែក នៅម៉ោង X"
+    # Khmer: "ថ្ងៃស្អែក នៅម៉ោង X"
     match = re.search(r"ថ្ងៃស្អែក\s*នៅម៉ោង\s*(\d{1,2})(?::(\d{2}))?\s*(ព្រឹក|ល្ងាច|យប់)?", text)
     if match:
         hour = int(match.group(1))
@@ -111,7 +112,7 @@ def parse_time_smart(text, lang="en"):
         return (now() + timedelta(days=1)).replace(hour=hour, minute=minute, second=0, microsecond=0)
 
     # Khmer: "ថ្ងៃនេះ/យប់នេះ នៅម៉ោង X"
-    match = re.search(r"(?:ថងៃនេះ|យប់នេះ)\s*នៅម៉ោង\s*(\d{1,2})(?::(\d{2}))?\s*(ព្រឹក|ល្ងាច|យប់)?", text)
+    match = re.search(r"(?:ថ្ងៃនេះ|យប់នេះ)\s*នៅម៉ោង\s*(\d{1,2})(?::(\d{2}))?\s*(ព្រឹក|ល្ងាច|យប់)?", text)
     if match:
         hour = int(match.group(1))
         minute = int(match.group(2) or 0)
@@ -127,7 +128,7 @@ def parse_time_smart(text, lang="en"):
 
     # Khmer days: "ថ្ងៃច័ន្ទ នៅម៉ោង X"
     for day_kh, day_num in DAYS_KH.items():
-        match = re.search(rf"ថ្ងៃ{day_kh}\s*នៅម៉ោង\s*(\d{{1,2}})(?::(\d{{2}}))?\s*(ព្រឹក|ល្ាច|យប់)?", text)
+        match = re.search(rf"ថ្ងៃ{day_kh}\s*នៅម៉ោង\s*(\d{{1,2}})(?::(\d{{2}}))?\s*(ព្រឹក|ល្ងាច|យប់)?", text)
         if match:
             hour = int(match.group(1))
             minute = int(match.group(2) or 0)
@@ -181,8 +182,8 @@ def parse_time_smart(text, lang="en"):
             hour = 0
         return get_next_weekday(DAYS[day_name]).replace(hour=hour, minute=minute, second=0, microsecond=0)
 
-    # Khmer: "Xល្ងាច/ព្រឹក/យប់" or "នៅម៉ោង X ល្ាច"
-    match = re.search(r"(?:នៅម៉ោង)?\s*(\d{1,2})(?::(\d{2}))?\s*(ព្រឹក|លងាច|យប់)", text)
+    # Khmer: "Xល្ងាច/ព្រឹក/យប់" or "នៅម៉ោង X ល្ងាច"
+    match = re.search(r"(?:នៅម៉ោង)?\s*(\d{1,2})(?::(\d{2}))?\s*(ព្រឹក|ល្ងាច|យប់)", text)
     if match:
         hour = int(match.group(1))
         minute = int(match.group(2) or 0)
@@ -226,7 +227,7 @@ def parse_time_smart(text, lang="en"):
 
 def detect_category(text):
     t = text.lower()
-    if any(w in t for w in ["class", "homework", "school", "study", "exam", "assignment", "teacher", "សាលា", "មេរៀន", "កិច្ចការ", "ប្រង", "គ្រូ"]):
+    if any(w in t for w in ["class", "homework", "school", "study", "exam", "assignment", "teacher", "សាលា", "មេរៀន", "កិច្ចការ", "ប្រឡង", "គ្រូ"]):
         return "school"
     if any(w in t for w in ["work", "meeting", "boss", "office", "deadline", "project", "ការងារ", "កិច្ចប្រជុំ", "អតិថិជន"]):
         return "work"
@@ -237,6 +238,7 @@ def detect_category(text):
     return "personal"
 
 
+# ── Response Messages ─────────────────────────────────────────────────────────
 def cool_confirm(remind_at, category, lang="en"):
     emoji = CATEGORIES.get(category, "📌")
     day_name = remind_at.strftime("%A")
@@ -245,16 +247,16 @@ def cool_confirm(remind_at, category, lang="en"):
     if lang == "kh":
         cat_kh = CATEGORIES_KH.get(category, "📌 ផ្សេងៗ")
         responses = [
-            f"⚡ បានកំណត់រួចហើយ! {emoji}\nខ្ញុំនឹងរំលឹកអ្នកនៅថងៃ {day_name}, {date_str} នៅម៉ោង {time_str}\nបរភេទ: {cat_kh} ",
+            f"⚡ បានកំណត់រួចហើយ! {emoji}\nខ្ញុំនឹងរំលឹកអ្នកនៅថ្ងៃ {day_name}, {date_str} នៅម៉ោង {time_str}\nប្រភេទ: {cat_kh} 🐘",
             f"🎯 រួចរាល់ហើយ! {emoji}\nខ្ញុំនឹងជូនដំណឹងអ្នកនៅថ្ងៃ {day_name} ម៉ោង {time_str}\nប្រភេទ: {cat_kh} 😎",
-            f"🚀 បានទទួលហើយ! {emoji}\nរំលឹកត្រូវបានកំណត់ {day_name}, {date_str} ម៉ោង {time_str}\nប្ភេទ: {cat_kh} ",
-            f"✨ យល់ព្រមហើយ! {emoji}\nខ្ញុំនឹង ping អនកនៅថ្ងៃ {day_name} ម៉ោង {time_str}\nប្រភេទ: {cat_kh} 🔥",
+            f"🚀 បានទទួលហើយ! {emoji}\nរំលឹកត្រូវបានកំណត់ {day_name}, {date_str} ម៉ោង {time_str}\nប្រភេទ: {cat_kh} 💪",
+            f"✨ យល់ព្រមហើយ! {emoji}\nខ្ញុំនឹង ping អ្នកនៅថ្ងៃ {day_name} ម៉ោង {time_str}\nប្រភេទ: {cat_kh} 🔥",
         ]
     else:
         responses = [
             f"⚡ LOCKED IN! {emoji}\nReminder set for {day_name}, {date_str} at {time_str}\nCategory: {category.title()} 🐘",
             f"🎯 BOOM! Done! {emoji}\nI'll hit you up on {day_name} at {time_str} sharp!\nCategory: {category.title()} 😎",
-            f"🚀 We're all set! {emoji}\nReminder locked for {day_name}, {date_str} at {time_str}\nCategory: {category.title()} ",
+            f"🚀 We're all set! {emoji}\nReminder locked for {day_name}, {date_str} at {time_str}\nCategory: {category.title()} 💪",
             f"✨ Consider it done! {emoji}\nPinging you on {day_name} at {time_str}\nCategory: {category.title()} 🔥",
         ]
     return random.choice(responses)
@@ -265,31 +267,28 @@ def cool_reminder_fired(text, category="personal", lang="en"):
     safe_text = safe(text)
     if lang == "kh":
         responses = [
-            f" អូ! ដល់ម៉ោងហើយ! {emoji}\n\nអ្នកបានសុំឱ្ខ្ញុំរំលឹក:\n{safe_text}\n\nទៅធ្វើវាឥឡូវនេះ! 💪",
-            f" ដល់ម៉ោងហើយ! {emoji}\n\nការរំលឹក:\n{safe_text}\n\nអ្នកធ្វើបាន! ",
-            f"👋 សួស្តី! ចាំអនក! {emoji}\n\nកុំភ្លេច:\n{safe_text}\n\nខ្ញុំបានធ្វើការរបស់ខ្ញុំហើយ 😄",
+            f"🔔 អូ! ដល់ម៉ោងហើយ! {emoji}\n\nអ្នកបានសុំឱ្យខ្ញុំរំលឹក:\n{safe_text}\n\nទៅធ្វើវាឥឡូវនេះ! 💪",
+            f"⏰ ដល់ម៉ោងហើយ! {emoji}\n\nការរំលឹក:\n{safe_text}\n\nអ្នកធ្វើបាន! 🚀",
+            f"👋 សួស្តី! ចាំអ្នក! {emoji}\n\nកុំភ្លេច:\n{safe_text}\n\nខ្ញុំបានធ្វើការរបស់ខ្ញុំហើយ 😄",
             f"🚨 ម៉ោងរំលឹកមកដល់! {emoji}\n\n{safe_text}\n\nទៅធ្វើ! 🔥",
         ]
     else:
         responses = [
             f"🔔 HEY! Wake up! {emoji}\n\nYou asked me to remind you:\n{safe_text}\n\nNow go get it done! 💪",
-            f"⏰ DING DING DING! {emoji}\n\nReminder:\n{safe_text}\n\nYou got this! ",
+            f"⏰ DING DING DING! {emoji}\n\nReminder:\n{safe_text}\n\nYou got this! 🚀",
             f"👋 Psst... hey you! {emoji}\n\nDon't forget:\n{safe_text}\n\nI did my job, now do yours 😄",
-            f" REMINDER TIME! {emoji}\n\n{safe_text}\n\nYou set this for a reason, go do it! 🔥",
+            f"🚨 REMINDER TIME! {emoji}\n\n{safe_text}\n\nYou set this for a reason, go do it! 🔥",
         ]
     return random.choice(responses)
 
 
+# ── Reminder Storage ──────────────────────────────────────────────────────────
 def add_reminder(chat_id, text, remind_at, task, category="personal", media=None, lang="en"):
     if chat_id not in user_reminders:
         user_reminders[chat_id] = {}
         reminder_counter[chat_id] = 0
-    
-    # Fixed: Moved inside if block so counter doesn't reset on every reminder
     reminder_counter[chat_id] += 1
     rid = reminder_counter[chat_id]
-    
-    # Fixed: Removed space in 'chat_ id' -> 'chat_id' and removed trailing spaces from dict keys
     user_reminders[chat_id][rid] = {
         "id": rid, "text": text, "time": remind_at,
         "task": task, "category": category, "media": media, "lang": lang
@@ -307,17 +306,18 @@ def remove_reminder(chat_id, rid):
     return False
 
 
+# ── Bot Handlers ──────────────────────────────────────────────────────────────
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = update.message.from_user.first_name
     await update.message.reply_text(
-        f"👋 សួស្ី {name}! ខ្ញុំជា Reminder Bot របស់អ្នក!\n"
+        f"👋 សួស្តី {name}! ខ្ញុំជា Reminder Bot របស់អ្នក!\n"
         f"Hello {name}! I am your personal Reminder Bot!\n\n"
         "━━━━━━━━━━━━━━━━\n"
         "🇰🇭 ភាសាខ្មែរ:\n"
         "⏰ រំលឹកខ្ញុំអំពីកិច្ចការ នៅម៉ោង 6ល្ងាច\n"
         "📅 រំលឹកខ្ញុំថ្ងៃច័ន្ទ នៅម៉ោង 9ព្រឹក\n"
         "🧠 រំលឹកខ្ញុំថ្ងៃស្អែក នៅម៉ោង 8ព្រឹក\n"
-        "⚡ រំលឹកខញុំក្នុងរយពេល 2 ម៉ោង\n\n"
+        "⚡ រំលឹកខ្ញុំក្នុងរយៈពេល 2 ម៉ោង\n\n"
         "━━━━━━━━━━━━━━━━\n"
         "🇬🇧 English:\n"
         "⏰ remind me about homework at 6pm\n"
@@ -331,7 +331,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/personal - ផ្ទាល់ខ្លួន / Personal reminders\n\n"
         "📨 Forward សារ ឬ រូបភាព ណាមួយ!\n"
         "📨 Forward any message or photo!\n\n"
-        "ខ្ញុំមិនដែលភ្លេចទេ! I never forget! 😎"
+        "ខ្ញុំមិនដែលភ្លេចទេ! I never forget! 😎⚡"
     )
 
 
@@ -345,12 +345,12 @@ async def list_reminders(update: Update, context: ContextTypes.DEFAULT_TYPE, fil
         if lang == "kh":
             await update.message.reply_text("📭 មិនមានការរំលឹកទេ!\n\nកំណត់ការរំលឹកដូចជា:\nរំលឹកខ្ញុំអំពីថ្នាក់ នៅម៉ោង 8ព្រឹក")
         else:
-            await update.message.reply_text(" No reminders found!\n\nSet one like:\nremind me about class at 8am")
+            await update.message.reply_text("📭 No reminders found!\n\nSet one like:\nremind me about class at 8am")
         return
 
     keyboard = []
     if lang == "kh":
-        msg = f"📋 ការរំលឹករបស់អ្ក ({len(reminders)} សរុប):\n\n"
+        msg = f"📋 ការរំលឹករបស់អ្នក ({len(reminders)} សរុប):\n\n"
     else:
         msg = f"📋 Your Reminders ({len(reminders)} total):\n\n"
 
@@ -399,8 +399,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if success:
             if lang == "kh":
                 deleted_msgs = [
-                    f" ការរំលឹក #{rid} បានលុបហើយ! បាត់ទៅក្នុងខ្យល់ 💨",
-                    f"✂️ ការរំលឹក #{rid} ត្រូវបានដកចេញ! អនកមានរឿងតិចមួយទៀត 😌",
+                    f"🗑 ការរំលឹក #{rid} បានលុបហើយ! បាត់ទៅក្នុងខ្យល់ 💨",
+                    f"✂️ ការរំលឹក #{rid} ត្រូវបានដកចេញ! អ្នកមានរឿងតិចមួយទៀត 😌",
                     f"💥 ការរំលឹក #{rid} ត្រូវបានបំផ្លាញ! បាត់ លុប អាឡូ 👋",
                 ]
             else:
@@ -420,7 +420,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if lang == "kh":
             await query.edit_message_text(
                 "⏰ នៅពេលណាដែលខ្ញុំត្រូវរំលឹកអ្នក?\n\n"
-                "ប្រាប់ខ្ុំដូចជា:\n"
+                "ប្រាប់ខ្ញុំដូចជា:\n"
                 "ថ្ងៃស្អែក នៅម៉ោង 9ព្រឹក\n"
                 "ក្នុងរយៈពេល 2 ម៉ោង\n"
                 "ថ្ងៃច័ន្ទ នៅម៉ោង 6ល្ងាច"
@@ -521,9 +521,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             
             if lang == "kh":
                 await msg.reply_text(
-                    f"📨 បានទទួលសារដែលបញ្ជូនរបស់អ្ក!\n\n"
+                    f"📨 បានទទួលសារដែលបញ្ជូនរបស់អ្នក!\n\n"
                     f"មាតិកា: {safe(media_text[:50])}\n\n"
-                    f"នៅពេលណាដែលខ្ញុំត្រូវរំលឹកអ្ក?",
+                    f"នៅពេលណាដែលខ្ញុំត្រូវរំលឹកអ្នក?",
                     reply_markup=InlineKeyboardMarkup(keyboard)
                 )
             else:
@@ -583,9 +583,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     await msg.reply_text(
                         "🤔 នៅពេលណាដែលខ្ញុំត្រូវរំលឹកអ្នក?\n\n"
                         "សាកល្បង:\n"
-                        "រំលឹកខ្ញុំអំពីថ្នាក់ ថ្ៃស្អែក នៅម៉ោង 9ព្រឹក\n"
-                        "រំលឹកខ្ុំក្នុងរយៈពេល 2 ម៉ោង\n"
-                        "រំលឹកខ្ុំថ្ងៃច័ន្ទ នៅម៉ោង 6ល្ងាច"
+                        "រំលឹកខ្ញុំអំពីថ្នាក់ ថ្ងៃស្អែក នៅម៉ោង 9ព្រឹក\n"
+                        "រំលឹកខ្ញុំក្នុងរយៈពេល 2 ម៉ោង\n"
+                        "រំលឹកខ្ញុំថ្ងៃច័ន្ទ នៅម៉ោង 6ល្ងាច"
                     )
                 else:
                     await msg.reply_text(
@@ -602,21 +602,22 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             confused = [
                 "🤖 ខ្ញុំមិនយល់ទេ!\n\nសាកល្បង:\nរំលឹកខ្ញុំអំពីថ្នាក់ នៅម៉ោង 8ព្រឹក\nរំលឹកខ្ញុំថ្ងៃច័ន្ទ នៅម៉ោង 7ល្ងាច",
                 "😅 អ្វីនោះ?\n\nខ្ញុំតែយល់ការរំលឹក!\nសាកល្បង:\nរំលឹកខ្ញុំអំពីកិច្ចការ នៅម៉ោង 6ល្ងាច",
-                " ខ្ញុំច្របូកច្របល់!\n\nដែលដំណើរការ:\nរំលឹកខ្ញុំអំពីគណិត នៅម៉ោង 9ព្រឹក",
+                "🧐 ខ្ញុំច្របូកច្របល់!\n\nដែលដំណើរការ:\nរំលឹកខ្ញុំអំពីគណិត នៅម៉ោង 9ព្រឹក",
             ]
         else:
             confused = [
                 "🤖 Beep boop... I don't get that!\n\nTry:\nremind me about class at 8am\nremind me tomorrow at 9pm",
                 "😅 Uhh what?\n\nI only speak reminders!\nTry:\nremind me about gym at 6pm",
-                " I'm confused!\n\nHere's what works:\nremind me about math at 9am\nremind me on Friday at 8pm",
+                "🧐 I'm confused!\n\nHere's what works:\nremind me about math at 9am\nremind me on Friday at 8pm",
             ]
         await msg.reply_text(random.choice(confused))
 
     except Exception as e:
         logger.error(f"Error handling message: {e}")
         try:
+            lang = user_lang.get(msg.chat_id, "en") if 'msg' in locals() else "en"
             if lang == "kh":
-                await update.message.reply_text("⚠️ មានបញ្ហាកើតឡើង! សូមព្យាយាមមតងទៀត!")
+                await update.message.reply_text("⚠️ មានបញ្ហាកើតឡើង! សូមព្យាយាមម្តងទៀត!")
             else:
                 await update.message.reply_text("⚠️ An error occurred. Please try again!")
         except Exception:
@@ -630,6 +631,7 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
         logger.error("Exception while handling an update:", exc_info=context.error)
 
 
+# ── Entry Point ───────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     threading.Thread(target=run_server, daemon=True).start()
     
