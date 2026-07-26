@@ -238,32 +238,135 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"👋 *សួស្តី {name}! ខ្ញុំជា Reminder Bot របស់អ្នក!*\n\n"
         f"*Hello {name}! I'm your personal Reminder Bot!*\n\n"
         "━━━━━━━━━━━━━━━━\n"
-        "🇰🇭 *ភាសាខ្មែរ:*\n"
-        "⏰ `រំលឹកខ្ញុំអំពីកិច្ចការ នៅម៉ោង 6ល្ងាច`\n"
-        "📅 `រំលឹកខ្ញុំថ្ងៃស្អែក នៅម៉ោង 8ព្រឹក`\n"
-        "⚡ `រំលឹកខ្ញុំក្នុងរយៈពេល 2 ម៉ោង`\n\n"
+        "🇰🇭 *ពាក្យបញ្ជា / Commands:*\n"
+        "📋 /list - មើលបញ្ជីរំលឹក និងលុប (View & delete reminders)\n"
+        "🧹 /clearall - លុបបញ្ជីទាំងអស់ (Delete all reminders)\n\n"
         "━━━━━━━━━━━━━━━━\n"
-        "🇬🇧 *English:*\n"
-        "⏰ `remind me about homework at 6pm`\n"
-        "🧠 `remind me tomorrow at 8am`\n"
-        "⚡ `remind me in 2 hours`\n\n"
+        "⏰ *ឧទាហរណ៍ / Examples:*\n"
+        "• `remind me about homework at 6pm`\n"
+        "• `រំលឹកខ្ញុំអំពីកិច្ចការ នៅម៉ោង 6ល្ងាច`\n"
+        "• `remind me in 10 minutes`\n\n"
         "ខ្ញុំមិនដែលភ្លេចទេ 😎⚡ I never forget!",
         parse_mode="Markdown"
     )
+
+async def list_reminders(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Displays active reminders with quick interactive delete buttons."""
+    chat_id = update.effective_chat.id
+    lang = user_lang.get(chat_id, "en")
+    reminders = user_reminders.get(chat_id, {})
+
+    if not reminders:
+        msg = "📭 *អ្នកមិនទាន់មានការរំលឹកណាមួយទេ!*" if lang == "kh" else "📭 *You have no active reminders right now!*"
+        await update.message.reply_text(msg, parse_mode="Markdown")
+        return
+
+    text_lines = ["📋 *បញ្ជីការរំលឹករបស់អ្នក / Your Active Reminders:*\n"]
+    keyboard = []
+
+    # Sort reminders by scheduled time
+    sorted_reminders = sorted(reminders.values(), key=lambda x: x["time"])
+
+    for r in sorted_reminders:
+        rid = r["id"]
+        cat_emoji = CATEGORIES.get(r["category"], "📌")
+        time_str = r["time"].strftime("%b %d, %I:%M %p")
+        
+        text_lines.append(f"• *#{rid}* {cat_emoji} `[{time_str}]`\n  └ _{r['text']}_")
+        keyboard.append([InlineKeyboardButton(f"🗑️ Delete #{rid}", callback_data=f"del_{rid}")])
+
+    keyboard.append([InlineKeyboardButton("🧹 Clear All / លុបទាំងអស់", callback_data="clear_all_confirm")])
+    reply_markup = InlineKeyboardMarkup(keyboard)
+
+    await update.message.reply_text("\n".join(text_lines), reply_markup=reply_markup, parse_mode="Markdown")
+
+async def clear_all_reminders(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Direct command to purge all user reminders."""
+    chat_id = update.effective_chat.id
+    lang = user_lang.get(chat_id, "en")
+    
+    if chat_id in user_reminders and user_reminders[chat_id]:
+        for r in list(user_reminders[chat_id].values()):
+            if r.get("task"):
+                r["task"].cancel()
+        user_reminders[chat_id].clear()
+        msg = "🧹 *ការរំលឹកទាំងអស់ត្រូវបានលុបរួចរាល់!*" if lang == "kh" else "🧹 *All scheduled reminders have been cleared!*"
+    else:
+        msg = "📭 *គ្មានការរំលឹកសម្រាប់លុបទេ!*" if lang == "kh" else "📭 *No reminders available to clear!*"
+        
+    await update.message.reply_text(msg, parse_mode="Markdown")
+
+async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handles button clicks for deletion and snoozing."""
+    query = update.callback_query
+    await query.answer()
+
+    chat_id = query.message.chat_id
+    data = query.data
+    lang = user_lang.get(chat_id, "en")
+
+    # Delete specific reminder
+    if data.startswith("del_"):
+        rid = int(data.split("_")[1])
+        if chat_id in user_reminders and rid in user_reminders[chat_id]:
+            reminder = user_reminders[chat_id][rid]
+            if reminder.get("task"):
+                reminder["task"].cancel()
+            del user_reminders[chat_id][rid]
+
+            response_text = f"✅ *លុបការរំលឹក #{rid} រួចរាល់!*" if lang == "kh" else f"✅ *Reminder #{rid} deleted successfully!*"
+            await query.edit_message_text(text=response_text, parse_mode="Markdown")
+        else:
+            err_msg = "⚠️ *ការរំលឹកនេះត្រូវ បានលុបរួចហើយ!*" if lang == "kh" else "⚠️ *This reminder was already removed or expired.*"
+            await query.message.reply_text(err_msg, parse_mode="Markdown")
+
+    # Clear all confirmation callback
+    elif data == "clear_all_confirm":
+        if chat_id in user_reminders:
+            for r in list(user_reminders[chat_id].values()):
+                if r.get("task"):
+                    r["task"].cancel()
+            user_reminders[chat_id].clear()
+        
+        text = "🧹 *ការរំលឹកទាំងអស់ត្រូវបានលុបរួចរាល់!*" if lang == "kh" else "🧹 *All scheduled reminders cleared successfully!*"
+        await query.edit_message_text(text=text, parse_mode="Markdown")
+
+    # Snooze callback (snooze for 10 minutes)
+    elif data.startswith("snooze_"):
+        orig_text = data.split("snooze_")[1]
+        snooze_time = now() + timedelta(minutes=10)
+        delay = 600
+
+        rid = add_reminder(chat_id, orig_text, snooze_time, None, category="personal", lang=lang)
+        task = asyncio.create_task(send_reminder_task(context, chat_id, orig_text, delay, rid, lang=lang))
+        user_reminders[chat_id][rid]["task"] = task
+
+        confirm_msg = "⏰ *ពន្យារពេល 10 នាទីរួចរាល់!*" if lang == "kh" else "⏰ *Snoozed for 10 minutes!*"
+        await query.message.reply_text(confirm_msg, parse_mode="Markdown")
 
 async def send_reminder_task(context, chat_id, text, delay, rid, media=None, lang="en"):
     if delay > 0:
         await asyncio.sleep(delay)
 
-    r = user_reminders.get(chat_id, {}).get(rid, {})
+    # Verify task hasn't been cancelled/deleted while waiting
+    if chat_id not in user_reminders or rid not in user_reminders[chat_id]:
+        return
+
+    r = user_reminders[chat_id][rid]
     category = r.get("category", "personal")
     lang = r.get("lang", lang)
+
+    # Cool interactive Snooze button attached when the reminder fires!
+    keyboard = [[InlineKeyboardButton("⏰ Snooze 10m", callback_data=f"snooze_{text[:30]}")]]
+    reply_markup = InlineKeyboardMarkup(keyboard)
 
     await context.bot.send_message(
         chat_id=chat_id,
         text=cool_reminder_fired(text, category, lang),
+        reply_markup=reply_markup,
         parse_mode="Markdown"
     )
+
     if chat_id in user_reminders and rid in user_reminders[chat_id]:
         del user_reminders[chat_id][rid]
 
@@ -318,9 +421,12 @@ if __name__ == "__main__":
     # Build Application
     app = ApplicationBuilder().token(TOKEN).build()
 
-    # Register Handlers & Error Handler BEFORE polling starts
+    # Register Handlers
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(MessageHandler(filters.ALL, handle_message))
+    app.add_handler(CommandHandler("list", list_reminders))
+    app.add_handler(CommandHandler("clearall", clear_all_reminders))
+    app.add_handler(CallbackQueryHandler(handle_callback_query))
+    app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, handle_message))
     app.add_error_handler(error_handler)
 
     print("✅ Bot is running! Go test it on Telegram 🚀")
