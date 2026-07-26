@@ -207,6 +207,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "🧹 /clearall - Clear all active reminders\n\n"
         "⏰ *Examples / ឧទាហរណ៍:*\n"
         "• `remind me about homework at 6pm`\n"
+        "• `រំលឹកខ្ញុំអំពីកិច្ចការ នៅម៉ោង ៧ល្ងាច`\n"
         "• `remind me to drink water every 30 minutes` (🔄 Recurring)\n"
         "• `រំលឹកខ្ញុំរៀងរាល់ 1 ម៉ោង`\n\n"
         "I never forget! 😎",
