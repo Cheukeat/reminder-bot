@@ -29,7 +29,19 @@ logger = logging.getLogger(__name__)
 TOKEN = os.environ.get("TOKEN")
 TZ = pytz.timezone("Asia/Phnom_Penh")
 
-# Month Mappings for Text Parsing
+# Khmer Numbers Conversion Mapping
+KH_NUMBERS = {'0': '០', '1': '១', '2': '២', '3': '៣', '4': '៤', '5': '៥', '6': '៦', '7': '៧', '8': '៨', '9': '៩'}
+
+def to_khmer_num(number):
+    """Converts standard digits to Khmer numerals (e.g., 11 -> ១១)."""
+    return "".join(KH_NUMBERS.get(digit, digit) for digit in str(number))
+
+# Month Mappings in English & Khmer
+MONTHS_KH = {
+    1: "មករា", 2: "កុម្ភៈ", 3: "មីនា", 4: "មេសា", 5: "ឧសភា", 6: "មិថុនា",
+    7: "កក្កដា", 8: "សីហា", 9: "កញ្ញា", 10: "តុលា", 11: "វិច្ឆិកា", 12: "ធ្នូ"
+}
+
 MONTHS = {
     "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3,
     "april": 4, "apr": 4, "may": 5, "june": 6, "jun": 6, "july": 7, "jul": 7,
@@ -67,14 +79,17 @@ def run_server():
     server.serve_forever()
 
 # ---------------------------------------------------------------------------
-# 2. Interactive Calendar Generator
+# 2. Interactive Bilingual Calendar Generator (English & Khmer)
 # ---------------------------------------------------------------------------
 def build_calendar_keyboard(year, month):
-    """Builds an interactive inline calendar keyboard matrix."""
+    """Builds a bilingual inline calendar keyboard with Khmer numerals & month names."""
     keyboard = []
     
-    # Month Name and Year Header with Nav Buttons
-    month_name = calendar.month_name[month]
+    # English & Khmer Month Header
+    eng_month_name = calendar.month_name[month]
+    kh_month_name = MONTHS_KH[month]
+    kh_year = to_khmer_num(year)
+
     prev_month = 12 if month == 1 else month - 1
     prev_year = year - 1 if month == 1 else year
     next_month = 1 if month == 12 else month + 1
@@ -82,15 +97,15 @@ def build_calendar_keyboard(year, month):
 
     keyboard.append([
         InlineKeyboardButton("‹", callback_data=f"cal_nav_{prev_year}_{prev_month}"),
-        InlineKeyboardButton(f"{month_name} {year}", callback_data="cal_noop"),
+        InlineKeyboardButton(f"{eng_month_name} / {kh_month_name} {year} ({kh_year})", callback_data="cal_noop"),
         InlineKeyboardButton("›", callback_data=f"cal_nav_{next_year}_{next_month}")
     ])
 
-    # Day Headers (Mon - Sun)
-    week_days = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+    # Bilingual Day Headers (Mon - Sun / ច - អា)
+    week_days = ["Mo/ច", "Tu/អ", "We/ព", "Th/ព្រ", "Fr/សុ", "Sa/ស", "Su/អា"]
     keyboard.append([InlineKeyboardButton(day, callback_data="cal_noop") for day in week_days])
 
-    # Day Buttons Grid
+    # Day Buttons Grid with Khmer Numerals
     month_cal = calendar.monthcalendar(year, month)
     for week in month_cal:
         row = []
@@ -98,7 +113,8 @@ def build_calendar_keyboard(year, month):
             if day == 0:
                 row.append(InlineKeyboardButton(" ", callback_data="cal_noop"))
             else:
-                row.append(InlineKeyboardButton(str(day), callback_data=f"cal_day_{year}_{month}_{day}"))
+                kh_day = to_khmer_num(day)
+                row.append(InlineKeyboardButton(f"{day} ({kh_day})", callback_data=f"cal_day_{year}_{month}_{day}"))
         keyboard.append(row)
 
     keyboard.append([InlineKeyboardButton("❌ Cancel / បោះបង់", callback_data="cal_cancel")])
@@ -135,7 +151,7 @@ def format_time_left(remind_at):
 def parse_time_smart(text, lang="en"):
     text_lower = text.lower().strip()
 
-    # Recurring detection (e.g. "every 30 mins", "every 2 hours", "រៀងរាល់ 1 ម៉ោង")
+    # Recurring detection
     match = re.search(r"(?:every|រៀងរាល់)\s*(\d+)\s*(hour|hr|minute|min|ម៉ោង|នាទី)s?", text_lower)
     if match:
         amount = int(match.group(1))
@@ -144,7 +160,7 @@ def parse_time_smart(text, lang="en"):
             return now() + timedelta(hours=amount), timedelta(hours=amount)
         return now() + timedelta(minutes=amount), timedelta(minutes=amount)
 
-    # Specific Month & Day Parsing via Text
+    # Specific Month & Day Parsing
     month_regex = r"(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sep|october|oct|november|nov|december|dec|មករា|កុម្ភៈ|មីនា|មេសា|ឧសភា|មិថុនា|កក្កដា|សីហា|កញ្ញា|តុលា|វិច្ឆិកា|ធ្នូ)"
     m_str, day, year = None, None, None
     match_md = re.search(fr"{month_regex}\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{{4}}))?", text_lower)
@@ -182,7 +198,7 @@ def parse_time_smart(text, lang="en"):
         except ValueError:
             pass
 
-    # Relative English time: "in X hours/minutes"
+    # Relative English time
     match = re.search(r"in (\d+)\s*(hour|hr|minute|min)s?", text_lower)
     if match:
         amount = int(match.group(1))
@@ -191,7 +207,7 @@ def parse_time_smart(text, lang="en"):
             return now() + timedelta(hours=amount)
         return now() + timedelta(minutes=amount)
 
-    # Relative Khmer time: "ក្នុងរយៈពេល X ម៉ោង/នាទី"
+    # Relative Khmer time
     match = re.search(r"ក្នុងរយៈពេល\s*(\d+)\s*(ម៉ោង|នាទី)", text)
     if match:
         amount = int(match.group(1))
@@ -273,10 +289,11 @@ def cool_confirm(remind_at, is_recurring=False, lang="en"):
     day_name = remind_at.strftime("%A")
     time_str = remind_at.strftime("%I:%M %p")
     date_str = remind_at.strftime("%B %d, %Y")
+    kh_date_str = f"ថ្ងៃទី {to_khmer_num(remind_at.day)} ខែ{MONTHS_KH[remind_at.month]} ឆ្នាំ {to_khmer_num(remind_at.year)}"
     repeat_tag = " (🔄 Repeat Active)" if is_recurring else ""
 
     if lang == "kh":
-        return f"⚡ *បានកំណត់រួចហើយ!*{repeat_tag}\nខ្ញុំនឹងរំលឹកអ្នកនៅថ្ងៃ *{day_name}, {date_str}* នៅម៉ោង *{time_str}* 🚀"
+        return f"⚡ *បានកំណត់រួចហើយ!*{repeat_tag}\nខ្ញុំនឹងរំលឹកអ្នកនៅ *{kh_date_str}* នៅម៉ោង *{time_str}* 🚀"
     return f"⚡ *LOCKED IN!*{repeat_tag}\nReminder set for *{day_name}, {date_str}* at *{time_str}* 🚀"
 
 def cool_reminder_fired(text, lang="en"):
@@ -309,18 +326,15 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"👋 *សួស្តី {name}! ខ្ញុំជា Reminder Bot របស់អ្នក!*\n"
         f"*Hello {name}! I'm your personal Reminder Bot!*\n\n"
         "⚡ *Commands / ពាក្យបញ្ជា:*\n"
-        "📅 /calendar - Pick a date using interactive calendar menu\n"
+        "📅 /calendar - Open English/Khmer calendar menu\n"
         "📋 /list - View active reminders & delete items\n"
         "🧹 /clearall - Clear all active reminders\n\n"
-        "⏰ *Direct Chat Examples:*\n"
-        "• `Birthday on November 11`\n"
-        "• `remind me to drink water every 30 minutes`\n\n"
         "I never forget! 😎",
         parse_mode="Markdown"
     )
 
 async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Triggers the interactive date picker menu."""
+    """Triggers the bilingual interactive date picker menu."""
     curr = now()
     reply_markup = build_calendar_keyboard(curr.year, curr.month)
     await update.message.reply_text(
@@ -381,7 +395,7 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
     data = query.data
     lang = user_lang.get(chat_id, "en")
 
-    # Calendar Navigation Buttons (< / >)
+    # Calendar Navigation Buttons
     if data.startswith("cal_nav_"):
         _, _, y, m = data.split("_")
         reply_markup = build_calendar_keyboard(int(y), int(m))
@@ -393,10 +407,14 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         year, month, day = int(y), int(m), int(d)
         user_pending_date[chat_id] = {"year": year, "month": month, "day": day}
 
-        date_formatted = datetime(year, month, day).strftime("%B %d, %Y")
+        date_eng = datetime(year, month, day).strftime("%B %d, %Y")
+        kh_num_day = to_khmer_num(day)
+        kh_num_year = to_khmer_num(year)
+        date_kh = f"ថ្ងៃទី {kh_num_day} ខែ{MONTHS_KH[month]} ឆ្នាំ {kh_num_year}"
+
         msg = (
-            f"📅 *Selected Date: {date_formatted}*\n\n"
-            "✏️ Now reply with what you want to be reminded about (e.g. `Birthday` or `Meeting at 2pm`):"
+            f"📅 *Selected Date / បានជ្រើសរើសថ្ងៃ:* \n`{date_eng}` ({date_kh})\n\n"
+            "✏️ *Reply with your task / សូមបញ្ជាក់កិច្ចការ:* (e.g. `Birthday` or `Meeting at 2pm`):"
         )
         await query.edit_message_text(text=msg, parse_mode="Markdown")
 
@@ -494,12 +512,11 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lang = detect_language(text)
         user_lang[chat_id] = lang
 
-        # Handle pending calendar date selection step
+        # Handle pending calendar selection step
         if chat_id in user_pending_date:
             p = user_pending_date.pop(chat_id)
             year, month, day = p["year"], p["month"], p["day"]
             
-            # Default to 9 AM unless time keywords are included in user text
             hour, minute = 9, 0
             time_match = re.search(r"(?:at|នៅម៉ោង)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm|ព្រឹក|ល្ងាច|យប់)?", text.lower())
             if time_match:
@@ -546,9 +563,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await msg.reply_text(cool_confirm(remind_at, is_recurring=bool(interval), lang=lang), parse_mode="Markdown")
         else:
             if lang == "kh":
-                await msg.reply_text("🤔 *ខ្ញុំមិនយល់ម៉ោងនោះទេ!* (ប្រើ `/calendar` ដើម្បីជ្រើសរើសថ្ងៃខែ ឬសរសេរ: ` Birthday on November 11`)", parse_mode="Markdown")
+                await msg.reply_text("🤔 *ខ្ញុំមិនយល់ម៉ោងនោះទេ!* (ប្រើ `/calendar` ដើម្បីជ្រើសរើសថ្ងៃខែ)", parse_mode="Markdown")
             else:
-                await msg.reply_text("🤔 *Didn't catch that time!* Try using `/calendar` or type `Birthday on November 11`.", parse_mode="Markdown")
+                await msg.reply_text("🤔 *Didn't catch that time!* Try using `/calendar` to pick a date.", parse_mode="Markdown")
     except Exception as e:
         logger.error(f"Error handling message: {e}")
 
