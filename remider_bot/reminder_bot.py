@@ -350,10 +350,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"*Hello {name}! Welcome to your personal Reminder Bot!*\n\n"
         "━━━━━━━━━━━━━━━━━━\n"
         "⚡ *QUICK COMMANDS / ពាក្យបញ្ជា*\n"
-        "📅 `/calendar` — Interactive Date Picker (EN/KH)\n"
-        "📋 `/list` — View active reminders & live countdowns\n"
-        "🧹 `/clearall` — Delete all pending reminders\n"
-        "⚡ `/help` — How to create custom reminders\n"
+        "📅 /calendar — Interactive Date Picker (EN/KH)\n"
+        "📋 /list — View active reminders & live countdowns\n"
+        "🧹 /clearall — Delete all pending reminders\n"
+        "⚡ /help — How to create custom reminders\n"
         "━━━━━━━━━━━━━━━━━━\n"
         "💡 *PRO TIP:* Tap the *Menu* button in the bottom left corner anytime to access these commands instantly!",
         parse_mode="Markdown"
@@ -363,7 +363,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "⚡ *REMINDER BOT USAGE GUIDE*\n\n"
         "1️⃣ *Using Interactive Calendar:*\n"
-        "• Type `/calendar` to pick any year, month, and day.\n"
+        "• Tap /calendar to pick any year, month, and day.\n"
         "• Switch between 🇬🇧 English & 🇰🇭 Khmer with 1 tap.\n\n"
         "2️⃣ *Direct Chat Scheduling:*\n"
         "• `Birthday on November 11`\n"
@@ -671,9 +671,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await msg.reply_text(cool_confirm(remind_at, is_recurring=bool(interval), lang=lang), parse_mode="Markdown")
         else:
             if lang == "kh":
-                await msg.reply_text("🤔 *ខ្ញុំមិនយល់ម៉ោងនោះទេ!* (ប្រើ `/calendar` ដើម្បីជ្រើសរើសថ្ងៃខែ)", parse_mode="Markdown")
+                await msg.reply_text("🤔 *ខ្ញុំមិនយល់ម៉ោងនោះទេ!* (ប្រើ /calendar ដើម្បីជ្រើសរើសថ្ងៃខែ)", parse_mode="Markdown")
             else:
-                await msg.reply_text("🤔 *Didn't catch that time!* Try using `/calendar` to pick a date.", parse_mode="Markdown")
+                await msg.reply_text("🤔 *Didn't catch that time!* Try using /calendar to pick a date.", parse_mode="Markdown")
     except Exception as e:
         logger.error(f"Error handling message: {e}")
 
