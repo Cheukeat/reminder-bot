@@ -79,16 +79,22 @@ def run_server():
     server.serve_forever()
 
 # ---------------------------------------------------------------------------
-# 2. Interactive Bilingual Calendar Generator (English & Khmer)
+# 2. Interactive Calendar Generator with Language Switch
 # ---------------------------------------------------------------------------
-def build_calendar_keyboard(year, month):
-    """Builds a bilingual inline calendar keyboard with Khmer numerals & month names."""
+def build_calendar_keyboard(year, month, lang="en"):
+    """Builds an interactive calendar keyboard with a language toggle button."""
     keyboard = []
     
-    # English & Khmer Month Header
-    eng_month_name = calendar.month_name[month]
-    kh_month_name = MONTHS_KH[month]
-    kh_year = to_khmer_num(year)
+    # 🌐 Language Switch Button Row
+    lang_btn_label = "🌐 🇰🇭 ប្តូរទៅភាសាខ្មែរ" if lang == "en" else "🌐 🇬🇧 Switch to English"
+    next_lang = "kh" if lang == "en" else "en"
+    keyboard.append([InlineKeyboardButton(lang_btn_label, callback_data=f"cal_lang_{year}_{month}_{next_lang}")])
+
+    # Month Header (English or Khmer)
+    if lang == "kh":
+        header_text = f"{MONTHS_KH[month]} {to_khmer_num(year)}"
+    else:
+        header_text = f"{calendar.month_name[month]} {year}"
 
     prev_month = 12 if month == 1 else month - 1
     prev_year = year - 1 if month == 1 else year
@@ -97,15 +103,19 @@ def build_calendar_keyboard(year, month):
 
     keyboard.append([
         InlineKeyboardButton("‹", callback_data=f"cal_nav_{prev_year}_{prev_month}"),
-        InlineKeyboardButton(f"{eng_month_name} / {kh_month_name} {year} ({kh_year})", callback_data="cal_noop"),
+        InlineKeyboardButton(header_text, callback_data="cal_noop"),
         InlineKeyboardButton("›", callback_data=f"cal_nav_{next_year}_{next_month}")
     ])
 
-    # Bilingual Day Headers (Mon - Sun / ច - អា)
-    week_days = ["Mo/ច", "Tu/អ", "We/ព", "Th/ព្រ", "Fr/សុ", "Sa/ស", "Su/អា"]
+    # Day Headers (English or Khmer)
+    if lang == "kh":
+        week_days = ["ច", "អ", "ព", "ព្រ", "សុ", "ស", "អា"]
+    else:
+        week_days = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+
     keyboard.append([InlineKeyboardButton(day, callback_data="cal_noop") for day in week_days])
 
-    # Day Buttons Grid with Khmer Numerals
+    # Day Grid Buttons
     month_cal = calendar.monthcalendar(year, month)
     for week in month_cal:
         row = []
@@ -113,11 +123,12 @@ def build_calendar_keyboard(year, month):
             if day == 0:
                 row.append(InlineKeyboardButton(" ", callback_data="cal_noop"))
             else:
-                kh_day = to_khmer_num(day)
-                row.append(InlineKeyboardButton(f"{day} ({kh_day})", callback_data=f"cal_day_{year}_{month}_{day}"))
+                day_label = to_khmer_num(day) if lang == "kh" else str(day)
+                row.append(InlineKeyboardButton(day_label, callback_data=f"cal_day_{year}_{month}_{day}"))
         keyboard.append(row)
 
-    keyboard.append([InlineKeyboardButton("❌ Cancel / បោះបង់", callback_data="cal_cancel")])
+    cancel_label = "❌ បោះបង់" if lang == "kh" else "❌ Cancel"
+    keyboard.append([InlineKeyboardButton(cancel_label, callback_data="cal_cancel")])
     return InlineKeyboardMarkup(keyboard)
 
 # ---------------------------------------------------------------------------
@@ -326,7 +337,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"👋 *សួស្តី {name}! ខ្ញុំជា Reminder Bot របស់អ្នក!*\n"
         f"*Hello {name}! I'm your personal Reminder Bot!*\n\n"
         "⚡ *Commands / ពាក្យបញ្ជា:*\n"
-        "📅 /calendar - Open English/Khmer calendar menu\n"
+        "📅 /calendar - Open interactive date menu\n"
         "📋 /list - View active reminders & delete items\n"
         "🧹 /clearall - Clear all active reminders\n\n"
         "I never forget! 😎",
@@ -334,14 +345,14 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Triggers the bilingual interactive date picker menu."""
+    """Triggers the calendar picker with current user language preference."""
+    chat_id = update.effective_chat.id
+    lang = user_lang.get(chat_id, "en")
     curr = now()
-    reply_markup = build_calendar_keyboard(curr.year, curr.month)
-    await update.message.reply_text(
-        "📅 *Select Date / ជ្រើសរើសថ្ងៃខែ:*\nTap a date button below:",
-        reply_markup=reply_markup,
-        parse_mode="Markdown"
-    )
+    reply_markup = build_calendar_keyboard(curr.year, curr.month, lang=lang)
+    
+    prompt = "📅 *ជ្រើសរើសថ្ងៃខែ:*\nចុចលើប៊ូតុងថ្ងៃខែខាងក្រោម:" if lang == "kh" else "📅 *Select Date:*\nTap a date button below:"
+    await update.message.reply_text(prompt, reply_markup=reply_markup, parse_mode="Markdown")
 
 async def list_reminders(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
@@ -395,33 +406,44 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
     data = query.data
     lang = user_lang.get(chat_id, "en")
 
-    # Calendar Navigation Buttons
-    if data.startswith("cal_nav_"):
-        _, _, y, m = data.split("_")
-        reply_markup = build_calendar_keyboard(int(y), int(m))
+    # Language Switch Callback
+    if data.startswith("cal_lang_"):
+        _, _, y, m, new_lang = data.split("_")
+        user_lang[chat_id] = new_lang
+        reply_markup = build_calendar_keyboard(int(y), int(m), lang=new_lang)
         await query.edit_message_reply_markup(reply_markup=reply_markup)
 
-    # Calendar Day Selected
+    # Calendar Navigation (< / >)
+    elif data.startswith("cal_nav_"):
+        _, _, y, m = data.split("_")
+        reply_markup = build_calendar_keyboard(int(y), int(m), lang=lang)
+        await query.edit_message_reply_markup(reply_markup=reply_markup)
+
+    # Calendar Day Selection
     elif data.startswith("cal_day_"):
         _, _, y, m, d = data.split("_")
         year, month, day = int(y), int(m), int(d)
         user_pending_date[chat_id] = {"year": year, "month": month, "day": day}
 
-        date_eng = datetime(year, month, day).strftime("%B %d, %Y")
-        kh_num_day = to_khmer_num(day)
-        kh_num_year = to_khmer_num(year)
-        date_kh = f"ថ្ងៃទី {kh_num_day} ខែ{MONTHS_KH[month]} ឆ្នាំ {kh_num_year}"
-
-        msg = (
-            f"📅 *Selected Date / បានជ្រើសរើសថ្ងៃ:* \n`{date_eng}` ({date_kh})\n\n"
-            "✏️ *Reply with your task / សូមបញ្ជាក់កិច្ចការ:* (e.g. `Birthday` or `Meeting at 2pm`):"
-        )
+        if lang == "kh":
+            date_kh = f"ថ្ងៃទី {to_khmer_num(day)} ខែ{MONTHS_KH[month]} ឆ្នាំ {to_khmer_num(year)}"
+            msg = (
+                f"📅 *បានជ្រើសរើសថ្ងៃ:* `{date_kh}`\n\n"
+                "✏️ *សូមផ្ញើសារបញ្ជាក់កិច្ចការរបស់អ្នក:* (ឧទាហរណ៍: `ថ្ងៃខួបកំណើត` ឬ `ប្រជុំ នៅម៉ោង 2ល្ងាច`):"
+            )
+        else:
+            date_eng = datetime(year, month, day).strftime("%B %d, %Y")
+            msg = (
+                f"📅 *Selected Date:* `{date_eng}`\n\n"
+                "✏️ *Reply with your task:* (e.g. `Birthday` or `Meeting at 2pm`):"
+            )
         await query.edit_message_text(text=msg, parse_mode="Markdown")
 
     elif data == "cal_cancel":
         if chat_id in user_pending_date:
             del user_pending_date[chat_id]
-        await query.edit_message_text("❌ *Calendar cancelled.*", parse_mode="Markdown")
+        cancel_msg = "❌ *បោះបង់ប្រតិទិនរួចរាល់។*" if lang == "kh" else "❌ *Calendar cancelled.*"
+        await query.edit_message_text(cancel_msg, parse_mode="Markdown")
 
     elif data == "cal_noop":
         pass
@@ -509,7 +531,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         chat_id = msg.chat_id
         text = msg.text or msg.caption or ""
-        lang = detect_language(text)
+        lang = user_lang.get(chat_id, detect_language(text))
         user_lang[chat_id] = lang
 
         # Handle pending calendar selection step
