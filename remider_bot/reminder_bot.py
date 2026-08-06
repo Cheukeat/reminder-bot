@@ -1,5 +1,6 @@
 import re
 import asyncio
+import calendar
 import os
 import threading
 import pytz
@@ -28,10 +29,21 @@ logger = logging.getLogger(__name__)
 TOKEN = os.environ.get("TOKEN")
 TZ = pytz.timezone("Asia/Phnom_Penh")
 
+# Month Mappings for Text Parsing
+MONTHS = {
+    "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3,
+    "april": 4, "apr": 4, "may": 5, "june": 6, "jun": 6, "july": 7, "jul": 7,
+    "august": 8, "aug": 8, "september": 9, "sep": 9, "october": 10, "oct": 10,
+    "november": 11, "nov": 11, "december": 12, "dec": 12,
+    "មករា": 1, "កុម្ភៈ": 2, "មីនា": 3, "មេសា": 4, "ឧសភា": 5, "មិថុនា": 6,
+    "កក្កដា": 7, "សីហា": 8, "កញ្ញា": 9, "តុលា": 10, "វិច្ឆិកា": 11, "ធ្នូ": 12
+}
+
 # Global In-Memory Data Stores
 user_reminders = {}
 reminder_counter = {}
 user_lang = {}
+user_pending_date = {}
 
 # ---------------------------------------------------------------------------
 # 1. HTTP Server for Render Health Checks
@@ -55,7 +67,45 @@ def run_server():
     server.serve_forever()
 
 # ---------------------------------------------------------------------------
-# 2. Helper & Parsing Functions
+# 2. Interactive Calendar Generator
+# ---------------------------------------------------------------------------
+def build_calendar_keyboard(year, month):
+    """Builds an interactive inline calendar keyboard matrix."""
+    keyboard = []
+    
+    # Month Name and Year Header with Nav Buttons
+    month_name = calendar.month_name[month]
+    prev_month = 12 if month == 1 else month - 1
+    prev_year = year - 1 if month == 1 else year
+    next_month = 1 if month == 12 else month + 1
+    next_year = year + 1 if month == 12 else year
+
+    keyboard.append([
+        InlineKeyboardButton("‹", callback_data=f"cal_nav_{prev_year}_{prev_month}"),
+        InlineKeyboardButton(f"{month_name} {year}", callback_data="cal_noop"),
+        InlineKeyboardButton("›", callback_data=f"cal_nav_{next_year}_{next_month}")
+    ])
+
+    # Day Headers (Mon - Sun)
+    week_days = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+    keyboard.append([InlineKeyboardButton(day, callback_data="cal_noop") for day in week_days])
+
+    # Day Buttons Grid
+    month_cal = calendar.monthcalendar(year, month)
+    for week in month_cal:
+        row = []
+        for day in week:
+            if day == 0:
+                row.append(InlineKeyboardButton(" ", callback_data="cal_noop"))
+            else:
+                row.append(InlineKeyboardButton(str(day), callback_data=f"cal_day_{year}_{month}_{day}"))
+        keyboard.append(row)
+
+    keyboard.append([InlineKeyboardButton("❌ Cancel / បោះបង់", callback_data="cal_cancel")])
+    return InlineKeyboardMarkup(keyboard)
+
+# ---------------------------------------------------------------------------
+# 3. Helper & Time Parsing Functions
 # ---------------------------------------------------------------------------
 def now():
     return datetime.now(TZ)
@@ -63,6 +113,24 @@ def now():
 def detect_language(text):
     khmer_chars = re.findall(r'[\u1780-\u17FF]', text)
     return "kh" if len(khmer_chars) > 2 else "en"
+
+def format_time_left(remind_at):
+    delta = remind_at - now()
+    total_seconds = int(delta.total_seconds())
+    if total_seconds <= 0:
+        return "due now"
+    days = total_seconds // 86400
+    hours = (total_seconds % 86400) // 3600
+    minutes = (total_seconds % 3600) // 60
+
+    parts = []
+    if days > 0:
+        parts.append(f"{days}d")
+    if hours > 0:
+        parts.append(f"{hours}h")
+    if minutes > 0 or not parts:
+        parts.append(f"{minutes}m")
+    return "in " + " ".join(parts)
 
 def parse_time_smart(text, lang="en"):
     text_lower = text.lower().strip()
@@ -76,7 +144,45 @@ def parse_time_smart(text, lang="en"):
             return now() + timedelta(hours=amount), timedelta(hours=amount)
         return now() + timedelta(minutes=amount), timedelta(minutes=amount)
 
-    # English relative time: "in X hours/minutes"
+    # Specific Month & Day Parsing via Text
+    month_regex = r"(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sep|october|oct|november|nov|december|dec|មករា|កុម្ភៈ|មីនា|មេសា|ឧសភា|មិថុនា|កក្កដា|សីហា|កញ្ញា|តុលា|វិច្ឆិកា|ធ្នូ)"
+    m_str, day, year = None, None, None
+    match_md = re.search(fr"{month_regex}\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{{4}}))?", text_lower)
+    match_dm = re.search(fr"(\d{{1,2}})(?:st|nd|rd|th)?\s*(?:ខែ\s*)?{month_regex}(?:\s*,?\s*(\d{{4}}))?", text_lower)
+
+    if match_md:
+        m_str = match_md.group(1)
+        day = int(match_md.group(2))
+        year = int(match_md.group(3)) if match_md.group(3) else None
+    elif match_dm:
+        day = int(match_dm.group(1))
+        m_str = match_dm.group(2)
+        year = int(match_dm.group(3)) if match_dm.group(3) else None
+
+    if m_str and day:
+        month = MONTHS.get(m_str, 1)
+        curr_now = now()
+        target_year = year if year else curr_now.year
+        hour, minute = 9, 0
+        time_match = re.search(r"(?:at|នៅម៉ោង)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm|ព្រឹក|ល្ងាច|យប់)?", text_lower)
+        if time_match:
+            hour = int(time_match.group(1))
+            minute = int(time_match.group(2) or 0)
+            period = time_match.group(3)
+            if period in ["pm", "ល្ងាច", "យប់"] and hour < 12:
+                hour += 12
+            elif period in ["am", "ព្រឹក"] and hour == 12:
+                hour = 0
+
+        try:
+            remind_at = curr_now.replace(year=target_year, month=month, day=day, hour=hour, minute=minute, second=0, microsecond=0)
+            if remind_at <= curr_now and not year:
+                remind_at = remind_at.replace(year=target_year + 1)
+            return remind_at
+        except ValueError:
+            pass
+
+    # Relative English time: "in X hours/minutes"
     match = re.search(r"in (\d+)\s*(hour|hr|minute|min)s?", text_lower)
     if match:
         amount = int(match.group(1))
@@ -85,7 +191,7 @@ def parse_time_smart(text, lang="en"):
             return now() + timedelta(hours=amount)
         return now() + timedelta(minutes=amount)
 
-    # Khmer relative time: "ក្នុងរយៈពេល X ម៉ោង/នាទី"
+    # Relative Khmer time: "ក្នុងរយៈពេល X ម៉ោង/នាទី"
     match = re.search(r"ក្នុងរយៈពេល\s*(\d+)\s*(ម៉ោង|នាទី)", text)
     if match:
         amount = int(match.group(1))
@@ -94,7 +200,7 @@ def parse_time_smart(text, lang="en"):
             return now() + timedelta(hours=amount)
         return now() + timedelta(minutes=amount)
 
-    # Khmer date time: "ថ្ងៃស្អែក នៅម៉ោង X"
+    # Khmer Tomorrow
     match = re.search(r"ថ្ងៃស្អែក\s*នៅម៉ោង\s*(\d{1,2})(?::(\d{2}))?\s*(ព្រឹក|ល្ងាច|យប់)?", text)
     if match:
         hour = int(match.group(1))
@@ -104,7 +210,7 @@ def parse_time_smart(text, lang="en"):
             hour += 12
         return (now() + timedelta(days=1)).replace(hour=hour, minute=minute, second=0, microsecond=0)
 
-    # English date time: "tomorrow at X"
+    # English Tomorrow
     match = re.search(r"tomorrow\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", text_lower)
     if match:
         hour = int(match.group(1))
@@ -116,7 +222,7 @@ def parse_time_smart(text, lang="en"):
             hour = 0
         return (now() + timedelta(days=1)).replace(hour=hour, minute=minute, second=0, microsecond=0)
 
-    # Khmer attached time: "នៅម៉ោង 6ល្ងាច", "6:45ល្ងាច", "6ល្ងាច", "6ព្រឹក"
+    # Khmer attached time
     match = re.search(r"(?:នៅម៉ោង)?\s*(\d{1,2})(?::(\d{2}))?\s*(ព្រឹក|ល្ងាច|យប់)", text)
     if match:
         hour = int(match.group(1))
@@ -132,7 +238,7 @@ def parse_time_smart(text, lang="en"):
             remind_at += timedelta(days=1)
         return remind_at
 
-    # Standard English time parsing: "at 6pm", "6:45pm", "6pm"
+    # Standard English time
     match = re.search(r"(?:at)?\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)", text_lower)
     if match:
         hour = int(match.group(1))
@@ -161,12 +267,12 @@ def parse_time_smart(text, lang="en"):
     return None
 
 # ---------------------------------------------------------------------------
-# 3. Message Formatting & Data Helpers
+# 4. Message Formatting & Data Helpers
 # ---------------------------------------------------------------------------
 def cool_confirm(remind_at, is_recurring=False, lang="en"):
     day_name = remind_at.strftime("%A")
     time_str = remind_at.strftime("%I:%M %p")
-    date_str = remind_at.strftime("%B %d")
+    date_str = remind_at.strftime("%B %d, %Y")
     repeat_tag = " (🔄 Repeat Active)" if is_recurring else ""
 
     if lang == "kh":
@@ -195,7 +301,7 @@ def add_reminder(chat_id, text, remind_at, task, interval=None, lang="en"):
     return rid
 
 # ---------------------------------------------------------------------------
-# 4. Telegram Bot Handlers
+# 5. Telegram Bot Handlers
 # ---------------------------------------------------------------------------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = update.message.from_user.first_name
@@ -203,14 +309,23 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"👋 *សួស្តី {name}! ខ្ញុំជា Reminder Bot របស់អ្នក!*\n"
         f"*Hello {name}! I'm your personal Reminder Bot!*\n\n"
         "⚡ *Commands / ពាក្យបញ្ជា:*\n"
+        "📅 /calendar - Pick a date using interactive calendar menu\n"
         "📋 /list - View active reminders & delete items\n"
         "🧹 /clearall - Clear all active reminders\n\n"
-        "⏰ *Examples / ឧទាហរណ៍:*\n"
-        "• `remind me about homework at 6pm`\n"
-        "• `រំលឹកខ្ញុំអំពីកិច្ចការ នៅម៉ោង ៧ល្ងាច`\n"
-        "• `remind me to drink water every 30 minutes` (🔄 Recurring)\n"
-        "• `រំលឹកខ្ញុំរៀងរាល់ 1 ម៉ោង`\n\n"
+        "⏰ *Direct Chat Examples:*\n"
+        "• `Birthday on November 11`\n"
+        "• `remind me to drink water every 30 minutes`\n\n"
         "I never forget! 😎",
+        parse_mode="Markdown"
+    )
+
+async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Triggers the interactive date picker menu."""
+    curr = now()
+    reply_markup = build_calendar_keyboard(curr.year, curr.month)
+    await update.message.reply_text(
+        "📅 *Select Date / ជ្រើសរើសថ្ងៃខែ:*\nTap a date button below:",
+        reply_markup=reply_markup,
         parse_mode="Markdown"
     )
 
@@ -231,10 +346,11 @@ async def list_reminders(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     for r in sorted_reminders:
         rid = r["id"]
-        time_str = r["time"].strftime("%b %d, %I:%M %p")
+        time_str = r["time"].strftime("%b %d, %Y - %I:%M %p")
+        time_left = format_time_left(r["time"])
         repeat_icon = "🔄 " if r.get("interval") else "⏰ "
         
-        text_lines.append(f"• *#{rid}* {repeat_icon}`[{time_str}]`\n  └ _{r['text']}_")
+        text_lines.append(f"• *#{rid}* {repeat_icon}`[{time_str}]` *(⏳ {time_left})*\n  └ _{r['text']}_")
         keyboard.append([InlineKeyboardButton(f"🗑️ Delete #{rid}", callback_data=f"del_{rid}")])
 
     keyboard.append([InlineKeyboardButton("🧹 Clear All / លុបទាំងអស់", callback_data="clear_all_confirm")])
@@ -265,8 +381,35 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
     data = query.data
     lang = user_lang.get(chat_id, "en")
 
+    # Calendar Navigation Buttons (< / >)
+    if data.startswith("cal_nav_"):
+        _, _, y, m = data.split("_")
+        reply_markup = build_calendar_keyboard(int(y), int(m))
+        await query.edit_message_reply_markup(reply_markup=reply_markup)
+
+    # Calendar Day Selected
+    elif data.startswith("cal_day_"):
+        _, _, y, m, d = data.split("_")
+        year, month, day = int(y), int(m), int(d)
+        user_pending_date[chat_id] = {"year": year, "month": month, "day": day}
+
+        date_formatted = datetime(year, month, day).strftime("%B %d, %Y")
+        msg = (
+            f"📅 *Selected Date: {date_formatted}*\n\n"
+            "✏️ Now reply with what you want to be reminded about (e.g. `Birthday` or `Meeting at 2pm`):"
+        )
+        await query.edit_message_text(text=msg, parse_mode="Markdown")
+
+    elif data == "cal_cancel":
+        if chat_id in user_pending_date:
+            del user_pending_date[chat_id]
+        await query.edit_message_text("❌ *Calendar cancelled.*", parse_mode="Markdown")
+
+    elif data == "cal_noop":
+        pass
+
     # Delete single reminder
-    if data.startswith("del_"):
+    elif data.startswith("del_"):
         rid = int(data.split("_")[1])
         if chat_id in user_reminders and rid in user_reminders[chat_id]:
             reminder = user_reminders[chat_id][rid]
@@ -280,7 +423,7 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
             err_msg = "⚠️ *ការរំលឹកនេះត្រូវ បានលុបរួចហើយ!*" if lang == "kh" else "⚠️ *This reminder was already removed or expired.*"
             await query.message.reply_text(err_msg, parse_mode="Markdown")
 
-    # Clear all reminders
+    # Clear all confirmation
     elif data == "clear_all_confirm":
         if chat_id in user_reminders:
             for r in list(user_reminders[chat_id].values()):
@@ -291,7 +434,7 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         text = "🧹 *ការរំលឹកទាំងអស់ត្រូវបានលុបរួចរាល់!*" if lang == "kh" else "🧹 *All scheduled reminders cleared!*"
         await query.edit_message_text(text=text, parse_mode="Markdown")
 
-    # Interactive Snooze Buttons Handler (+5m, +15m, +1h)
+    # Snooze Handler (+5m, +15m, +1h)
     elif data.startswith("snooze_"):
         _, mins, orig_text = data.split("_", 2)
         mins = int(mins)
@@ -315,7 +458,6 @@ async def send_reminder_task(context, chat_id, text, delay, rid, interval=None, 
     r = user_reminders[chat_id][rid]
     lang = r.get("lang", lang)
 
-    # Sleek 3-button Snooze Row
     snooze_kb = InlineKeyboardMarkup([
         [
             InlineKeyboardButton("💤 +5m", callback_data=f"snooze_5_{text[:25]}"),
@@ -331,7 +473,6 @@ async def send_reminder_task(context, chat_id, text, delay, rid, interval=None, 
         parse_mode="Markdown"
     )
 
-    # Handle recurring schedules vs standard single reminders
     if interval:
         next_time = now() + interval
         next_delay = interval.total_seconds()
@@ -353,6 +494,38 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lang = detect_language(text)
         user_lang[chat_id] = lang
 
+        # Handle pending calendar date selection step
+        if chat_id in user_pending_date:
+            p = user_pending_date.pop(chat_id)
+            year, month, day = p["year"], p["month"], p["day"]
+            
+            # Default to 9 AM unless time keywords are included in user text
+            hour, minute = 9, 0
+            time_match = re.search(r"(?:at|នៅម៉ោង)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm|ព្រឹក|ល្ងាច|យប់)?", text.lower())
+            if time_match:
+                hour = int(time_match.group(1))
+                minute = int(time_match.group(2) or 0)
+                period = time_match.group(3)
+                if period in ["pm", "ល្ងាច", "យប់"] and hour < 12:
+                    hour += 12
+                elif period in ["am", "ព្រឹក"] and hour == 12:
+                    hour = 0
+
+            remind_at = now().replace(year=year, month=month, day=day, hour=hour, minute=minute, second=0, microsecond=0)
+            if remind_at <= now() and year == now().year:
+                remind_at = remind_at.replace(year=year + 1)
+
+            delay = (remind_at - now()).total_seconds()
+            if delay <= 0:
+                delay = 1
+
+            rid = add_reminder(chat_id, text, remind_at, None, lang=lang)
+            task = asyncio.create_task(send_reminder_task(context, chat_id, text, delay, rid, lang=lang))
+            user_reminders[chat_id][rid]["task"] = task
+            await msg.reply_text(cool_confirm(remind_at, lang=lang), parse_mode="Markdown")
+            return
+
+        # Direct text parsing fallback
         parsed = parse_time_smart(text, lang)
         interval = None
 
@@ -373,9 +546,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await msg.reply_text(cool_confirm(remind_at, is_recurring=bool(interval), lang=lang), parse_mode="Markdown")
         else:
             if lang == "kh":
-                await msg.reply_text("🤔 *ខ្ញុំមិនយល់ម៉ោងនោះទេ!* (ឧទាហរណ៍: `រំលឹកខ្ញុំ នៅម៉ោង 6ល្ងាច`)", parse_mode="Markdown")
+                await msg.reply_text("🤔 *ខ្ញុំមិនយល់ម៉ោងនោះទេ!* (ប្រើ `/calendar` ដើម្បីជ្រើសរើសថ្ងៃខែ ឬសរសេរ: ` Birthday on November 11`)", parse_mode="Markdown")
             else:
-                await msg.reply_text("🤔 *Didn't catch that time!* Please specify a time (e.g., `remind me about homework at 6pm`).", parse_mode="Markdown")
+                await msg.reply_text("🤔 *Didn't catch that time!* Try using `/calendar` or type `Birthday on November 11`.", parse_mode="Markdown")
     except Exception as e:
         logger.error(f"Error handling message: {e}")
 
@@ -386,7 +559,7 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
         logger.error("Exception while handling update:", exc_info=context.error)
 
 # ---------------------------------------------------------------------------
-# 5. Entry Point & Execution
+# 6. Entry Point & Execution
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
     threading.Thread(target=run_server, daemon=True).start()
@@ -394,6 +567,8 @@ if __name__ == "__main__":
     app = ApplicationBuilder().token(TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("calendar", calendar_command))
+    app.add_handler(CommandHandler("date", calendar_command))
     app.add_handler(CommandHandler("list", list_reminders))
     app.add_handler(CommandHandler("clearall", clear_all_reminders))
     app.add_handler(CallbackQueryHandler(handle_callback_query))
