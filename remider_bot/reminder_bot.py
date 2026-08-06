@@ -107,7 +107,7 @@ def build_calendar_keyboard(year, month, lang="en"):
         InlineKeyboardButton("›", callback_data=f"cal_nav_{next_year}_{next_month}")
     ])
 
-    # Day Headers (English or Khmer)
+    # Day Headers
     if lang == "kh":
         week_days = ["ច", "អ", "ព", "ព្រ", "សុ", "ស", "អា"]
     else:
@@ -309,8 +309,8 @@ def cool_confirm(remind_at, is_recurring=False, lang="en"):
 
 def cool_reminder_fired(text, lang="en"):
     if lang == "kh":
-        return f"🔔 *អូ! ដល់ម៉ោងហើយ!*\n\nអ្នកបានសុំឱ្យខ្ញុំរំលឹក:\n_{text}_\n\nទៅធ្វើវាឥឡូវនេះ! 💪"
-    return f"🔔 *HEY! Wake up!*\n\nYou asked me to remind you:\n_{text}_\n\nNow go get it done! 💪"
+        return f"🔔 *អូ! ដល់ម៉ោងហើយ!*\n\nអ្នកបានសុំឱ្យខ្ញុំរំលឹក:\n_{text}_\n\nសូមចុច '✅ យល់ព្រម' ដើម្បីបញ្ជាក់! 💪"
+    return f"🔔 *HEY! Wake up!*\n\nYou asked me to remind you:\n_{text}_\n\nPlease tap '✅ OK / Got it' to confirm! 💪"
 
 def add_reminder(chat_id, text, remind_at, task, interval=None, lang="en"):
     if chat_id not in user_reminders:
@@ -324,7 +324,8 @@ def add_reminder(chat_id, text, remind_at, task, interval=None, lang="en"):
         "time": remind_at,
         "task": task,
         "interval": interval,
-        "lang": lang
+        "lang": lang,
+        "acknowledged": False
     }
     return rid
 
@@ -406,8 +407,25 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
     data = query.data
     lang = user_lang.get(chat_id, "en")
 
+    # OK / Acknowledgement Button Handler
+    if data.startswith("ack_"):
+        rid = int(data.split("_")[1])
+        if chat_id in user_reminders and rid in user_reminders[chat_id]:
+            user_reminders[chat_id][rid]["acknowledged"] = True
+            r = user_reminders[chat_id][rid]
+            
+            # If not a recurring reminder, clear it from active list
+            if not r.get("interval"):
+                del user_reminders[chat_id][rid]
+
+            ack_text = "✅ *បានទទួល! ខ្ញុំនឹងមិនផ្ញើសាររំលឹកឡើងវិញទេ!*" if lang == "kh" else "✅ *OK! Acknowledged and stopped future alerts!*"
+            await query.edit_message_text(text=ack_text, parse_mode="Markdown")
+        else:
+            ack_text = "✅ *បានទទួលរួចរាល់!*" if lang == "kh" else "✅ *Acknowledged!*"
+            await query.edit_message_text(text=ack_text, parse_mode="Markdown")
+
     # Language Switch Callback
-    if data.startswith("cal_lang_"):
+    elif data.startswith("cal_lang_"):
         _, _, y, m, new_lang = data.split("_")
         user_lang[chat_id] = new_lang
         reply_markup = build_calendar_keyboard(int(y), int(m), lang=new_lang)
@@ -476,17 +494,55 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
 
     # Snooze Handler (+5m, +15m, +1h)
     elif data.startswith("snooze_"):
-        _, mins, orig_text = data.split("_", 2)
-        mins = int(mins)
+        parts = data.split("_", 3)
+        mins = int(parts[1])
+        rid = int(parts[2]) if len(parts) > 3 and parts[2].isdigit() else None
+        orig_text = parts[-1]
+
+        # Mark previous reminder acknowledged to stop 5m retries
+        if rid and chat_id in user_reminders and rid in user_reminders[chat_id]:
+            user_reminders[chat_id][rid]["acknowledged"] = True
+            if not user_reminders[chat_id][rid].get("interval"):
+                del user_reminders[chat_id][rid]
+
         snooze_time = now() + timedelta(minutes=mins)
         delay = mins * 60
 
-        rid = add_reminder(chat_id, orig_text, snooze_time, None, lang=lang)
-        task = asyncio.create_task(send_reminder_task(context, chat_id, orig_text, delay, rid, lang=lang))
-        user_reminders[chat_id][rid]["task"] = task
+        new_rid = add_reminder(chat_id, orig_text, snooze_time, None, lang=lang)
+        task = asyncio.create_task(send_reminder_task(context, chat_id, orig_text, delay, new_rid, lang=lang))
+        user_reminders[chat_id][new_rid]["task"] = task
 
         confirm_msg = f"⏰ *ពន្យារពេល {mins} នាទីរួចរាល់!*" if lang == "kh" else f"⏰ *Snoozed for {mins} minutes!*"
         await query.message.reply_text(confirm_msg, parse_mode="Markdown")
+
+async def check_ack_retry(context, chat_id, text, rid, interval=None, lang="en"):
+    """Background task to resend reminder alert if user doesn't respond in 5 minutes."""
+    await asyncio.sleep(300)  # Wait 5 minutes (300 seconds)
+
+    if chat_id in user_reminders and rid in user_reminders[chat_id]:
+        r = user_reminders[chat_id][rid]
+        if not r.get("acknowledged", False):
+            # Form Retry Keyboard: OK button on top, Snooze at bottom
+            ok_btn_text = "✅ OK / យល់ព្រម" if lang == "kh" else "✅ OK / Got it"
+            keyboard = [
+                [InlineKeyboardButton(ok_btn_text, callback_data=f"ack_{rid}")],
+                [
+                    InlineKeyboardButton("💤 +5m", callback_data=f"snooze_5_{rid}_{text[:20]}"),
+                    InlineKeyboardButton("💤 +15m", callback_data=f"snooze_15_{rid}_{text[:20]}"),
+                    InlineKeyboardButton("💤 +1h", callback_data=f"snooze_60_{rid}_{text[:20]}")
+                ]
+            ]
+            
+            retry_prefix = "⚠️ *រំលឹកឡើងវិញ (គ្មានការឆ្លើយតប 5 នាទី!)*\n\n" if lang == "kh" else "⚠️ *REMINDER RETRY (No response for 5 mins!)*\n\n"
+            
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=retry_prefix + cool_reminder_fired(text, lang),
+                reply_markup=InlineKeyboardMarkup(keyboard),
+                parse_mode="Markdown"
+            )
+            # Schedule another retry check if still no response
+            asyncio.create_task(check_ack_retry(context, chat_id, text, rid, interval, lang))
 
 async def send_reminder_task(context, chat_id, text, delay, rid, interval=None, lang="en"):
     if delay > 0:
@@ -497,31 +553,36 @@ async def send_reminder_task(context, chat_id, text, delay, rid, interval=None, 
 
     r = user_reminders[chat_id][rid]
     lang = r.get("lang", lang)
+    r["acknowledged"] = False
 
-    snooze_kb = InlineKeyboardMarkup([
+    # Popup Keyboard: OK Button on top, Snooze buttons at the bottom
+    ok_btn_text = "✅ OK / យល់ព្រម" if lang == "kh" else "✅ OK / Got it"
+    alarm_kb = InlineKeyboardMarkup([
+        [InlineKeyboardButton(ok_btn_text, callback_data=f"ack_{rid}")],
         [
-            InlineKeyboardButton("💤 +5m", callback_data=f"snooze_5_{text[:25]}"),
-            InlineKeyboardButton("💤 +15m", callback_data=f"snooze_15_{text[:25]}"),
-            InlineKeyboardButton("💤 +1h", callback_data=f"snooze_60_{text[:25]}")
+            InlineKeyboardButton("💤 +5m", callback_data=f"snooze_5_{rid}_{text[:20]}"),
+            InlineKeyboardButton("💤 +15m", callback_data=f"snooze_15_{rid}_{text[:20]}"),
+            InlineKeyboardButton("💤 +1h", callback_data=f"snooze_60_{rid}_{text[:20]}")
         ]
     ])
 
     await context.bot.send_message(
         chat_id=chat_id,
         text=cool_reminder_fired(text, lang),
-        reply_markup=snooze_kb,
+        reply_markup=alarm_kb,
         parse_mode="Markdown"
     )
 
+    # Start 5-minute no-response check
+    asyncio.create_task(check_ack_retry(context, chat_id, text, rid, interval, lang))
+
+    # If recurring, set up next interval schedule
     if interval:
         next_time = now() + interval
         next_delay = interval.total_seconds()
         task = asyncio.create_task(send_reminder_task(context, chat_id, text, next_delay, rid, interval=interval, lang=lang))
         user_reminders[chat_id][rid]["time"] = next_time
         user_reminders[chat_id][rid]["task"] = task
-    else:
-        if chat_id in user_reminders and rid in user_reminders[chat_id]:
-            del user_reminders[chat_id][rid]
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
