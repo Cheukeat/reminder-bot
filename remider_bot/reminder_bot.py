@@ -7,7 +7,7 @@ import pytz
 import logging
 from datetime import datetime, timedelta
 from http.server import HTTPServer, BaseHTTPRequestHandler
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, BotCommand
 from telegram.error import Conflict
 from telegram.ext import (
     ApplicationBuilder,
@@ -332,21 +332,55 @@ def add_reminder(chat_id, text, remind_at, task, interval=None, lang="en"):
 # ---------------------------------------------------------------------------
 # 5. Telegram Bot Handlers
 # ---------------------------------------------------------------------------
+async def setup_bot_commands(application):
+    """Automatically registers native Telegram Popup Menu commands."""
+    commands = [
+        BotCommand("start", "👋 Welcome & overview / ព័ត៌មានដើម"),
+        BotCommand("calendar", "📅 Open Calendar / ជ្រើសរើសថ្ងៃខែ"),
+        BotCommand("list", "📋 Pending Reminders / បញ្ជីរំលឹក"),
+        BotCommand("clearall", "🧹 Clear All / លុបទាំងអស់"),
+        BotCommand("help", "⚡ Command Guide / របៀបប្រើប្រាស់")
+    ]
+    await application.bot.set_my_commands(commands)
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = update.message.from_user.first_name
     await update.message.reply_text(
         f"👋 *សួស្តី {name}! ខ្ញុំជា Reminder Bot របស់អ្នក!*\n"
-        f"*Hello {name}! I'm your personal Reminder Bot!*\n\n"
-        "⚡ *Commands / ពាក្យបញ្ជា:*\n"
-        "📅 /calendar - Open interactive date menu\n"
-        "📋 /list - View active reminders & delete items\n"
-        "🧹 /clearall - Clear all active reminders\n\n"
-        "I never forget! 😎",
+        f"*Hello {name}! Welcome to your personal Reminder Bot!*\n\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "⚡ *QUICK COMMANDS / ពាក្យបញ្ជា*\n"
+        "📅 `/calendar` — Interactive Date Picker (EN/KH)\n"
+        "📋 `/list` — View active reminders & live countdowns\n"
+        "🧹 `/clearall` — Delete all pending reminders\n"
+        "⚡ `/help` — How to create custom reminders\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "💡 *PRO TIP:* Tap the *Menu* button in the bottom left corner anytime to access these commands instantly!",
+        parse_mode="Markdown"
+    )
+
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "⚡ *REMINDER BOT USAGE GUIDE*\n\n"
+        "1️⃣ *Using Interactive Calendar:*\n"
+        "• Type `/calendar` to pick any year, month, and day.\n"
+        "• Switch between 🇬🇧 English & 🇰🇭 Khmer with 1 tap.\n\n"
+        "2️⃣ *Direct Chat Scheduling:*\n"
+        "• `Birthday on November 11`\n"
+        "• `remind me tomorrow at 8am`\n"
+        "• `remind me in 30 minutes`\n"
+        "• `រំលឹកខ្ញុំថ្ងៃស្អែក នៅម៉ោង 6ល្ងាច`\n\n"
+        "3️⃣ *Repeating Reminders:*\n"
+        "• `drink water every 30 minutes`\n"
+        "• `រំលឹកខ្ញុំរៀងរាល់ 1 ម៉ោង`\n\n"
+        "4️⃣ *Smart Alarm Popups:*\n"
+        "• Tap `✅ OK / Got it` to acknowledge.\n"
+        "• If unacknowledged, the bot resends an alert after 5 minutes.\n"
+        "• Tap `💤 +5m`, `💤 +15m`, or `💤 +1h` to snooze.",
         parse_mode="Markdown"
     )
 
 async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Triggers the calendar picker with current user language preference."""
     chat_id = update.effective_chat.id
     lang = user_lang.get(chat_id, "en")
     curr = now()
@@ -414,7 +448,6 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
             user_reminders[chat_id][rid]["acknowledged"] = True
             r = user_reminders[chat_id][rid]
             
-            # If not a recurring reminder, clear it from active list
             if not r.get("interval"):
                 del user_reminders[chat_id][rid]
 
@@ -499,7 +532,6 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         rid = int(parts[2]) if len(parts) > 3 and parts[2].isdigit() else None
         orig_text = parts[-1]
 
-        # Mark previous reminder acknowledged to stop 5m retries
         if rid and chat_id in user_reminders and rid in user_reminders[chat_id]:
             user_reminders[chat_id][rid]["acknowledged"] = True
             if not user_reminders[chat_id][rid].get("interval"):
@@ -517,12 +549,11 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
 
 async def check_ack_retry(context, chat_id, text, rid, interval=None, lang="en"):
     """Background task to resend reminder alert if user doesn't respond in 5 minutes."""
-    await asyncio.sleep(300)  # Wait 5 minutes (300 seconds)
+    await asyncio.sleep(300)
 
     if chat_id in user_reminders and rid in user_reminders[chat_id]:
         r = user_reminders[chat_id][rid]
         if not r.get("acknowledged", False):
-            # Form Retry Keyboard: OK button on top, Snooze at bottom
             ok_btn_text = "✅ OK / យល់ព្រម" if lang == "kh" else "✅ OK / Got it"
             keyboard = [
                 [InlineKeyboardButton(ok_btn_text, callback_data=f"ack_{rid}")],
@@ -541,7 +572,6 @@ async def check_ack_retry(context, chat_id, text, rid, interval=None, lang="en")
                 reply_markup=InlineKeyboardMarkup(keyboard),
                 parse_mode="Markdown"
             )
-            # Schedule another retry check if still no response
             asyncio.create_task(check_ack_retry(context, chat_id, text, rid, interval, lang))
 
 async def send_reminder_task(context, chat_id, text, delay, rid, interval=None, lang="en"):
@@ -555,7 +585,6 @@ async def send_reminder_task(context, chat_id, text, delay, rid, interval=None, 
     lang = r.get("lang", lang)
     r["acknowledged"] = False
 
-    # Popup Keyboard: OK Button on top, Snooze buttons at the bottom
     ok_btn_text = "✅ OK / យល់ព្រម" if lang == "kh" else "✅ OK / Got it"
     alarm_kb = InlineKeyboardMarkup([
         [InlineKeyboardButton(ok_btn_text, callback_data=f"ack_{rid}")],
@@ -573,10 +602,8 @@ async def send_reminder_task(context, chat_id, text, delay, rid, interval=None, 
         parse_mode="Markdown"
     )
 
-    # Start 5-minute no-response check
     asyncio.create_task(check_ack_retry(context, chat_id, text, rid, interval, lang))
 
-    # If recurring, set up next interval schedule
     if interval:
         next_time = now() + interval
         next_delay = interval.total_seconds()
@@ -595,7 +622,6 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lang = user_lang.get(chat_id, detect_language(text))
         user_lang[chat_id] = lang
 
-        # Handle pending calendar selection step
         if chat_id in user_pending_date:
             p = user_pending_date.pop(chat_id)
             year, month, day = p["year"], p["month"], p["day"]
@@ -625,7 +651,6 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await msg.reply_text(cool_confirm(remind_at, lang=lang), parse_mode="Markdown")
             return
 
-        # Direct text parsing fallback
         parsed = parse_time_smart(text, lang)
         interval = None
 
@@ -664,9 +689,10 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
 if __name__ == "__main__":
     threading.Thread(target=run_server, daemon=True).start()
 
-    app = ApplicationBuilder().token(TOKEN).build()
+    app = ApplicationBuilder().token(TOKEN).post_init(setup_bot_commands).build()
 
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("calendar", calendar_command))
     app.add_handler(CommandHandler("date", calendar_command))
     app.add_handler(CommandHandler("list", list_reminders))
