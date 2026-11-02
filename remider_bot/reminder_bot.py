@@ -57,6 +57,10 @@ reminder_counter = {}
 user_lang = {}
 user_pending_date = {}
 
+# --- NEW: To-Do List Data Stores ---
+user_todos = {}
+todo_counter = {}
+
 # ---------------------------------------------------------------------------
 # 1. HTTP Server for Render Health Checks
 # ---------------------------------------------------------------------------
@@ -82,15 +86,11 @@ def run_server():
 # 2. Interactive Calendar Generator with Language Switch
 # ---------------------------------------------------------------------------
 def build_calendar_keyboard(year, month, lang="en"):
-    """Builds an interactive calendar keyboard with a language toggle button."""
     keyboard = []
-    
-    # 🌐 Language Switch Button Row
     lang_btn_label = "🌐 🇰🇭 ប្តូរទៅភាសាខ្មែរ" if lang == "en" else "🌐 🇬🇧 Switch to English"
     next_lang = "kh" if lang == "en" else "en"
     keyboard.append([InlineKeyboardButton(lang_btn_label, callback_data=f"cal_lang_{year}_{month}_{next_lang}")])
 
-    # Month Header (English or Khmer)
     if lang == "kh":
         header_text = f"{MONTHS_KH[month]} {to_khmer_num(year)}"
     else:
@@ -107,7 +107,6 @@ def build_calendar_keyboard(year, month, lang="en"):
         InlineKeyboardButton("›", callback_data=f"cal_nav_{next_year}_{next_month}")
     ])
 
-    # Day Headers
     if lang == "kh":
         week_days = ["ច", "អ", "ព", "ព្រ", "សុ", "ស", "អា"]
     else:
@@ -115,7 +114,6 @@ def build_calendar_keyboard(year, month, lang="en"):
 
     keyboard.append([InlineKeyboardButton(day, callback_data="cal_noop") for day in week_days])
 
-    # Day Grid Buttons
     month_cal = calendar.monthcalendar(year, month)
     for week in month_cal:
         row = []
@@ -161,8 +159,6 @@ def format_time_left(remind_at):
 
 def parse_time_smart(text, lang="en"):
     text_lower = text.lower().strip()
-
-    # Recurring detection
     match = re.search(r"(?:every|រៀងរាល់)\s*(\d+)\s*(hour|hr|minute|min|ម៉ោង|នាទី)s?", text_lower)
     if match:
         amount = int(match.group(1))
@@ -171,7 +167,6 @@ def parse_time_smart(text, lang="en"):
             return now() + timedelta(hours=amount), timedelta(hours=amount)
         return now() + timedelta(minutes=amount), timedelta(minutes=amount)
 
-    # Specific Month & Day Parsing
     month_regex = r"(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sep|october|oct|november|nov|december|dec|មករា|កុម្ភៈ|មីនា|មេសា|ឧសភា|មិថុនា|កក្កដា|សីហា|កញ្ញា|តុលា|វិច្ឆិកា|ធ្នូ)"
     m_str, day, year = None, None, None
     match_md = re.search(fr"{month_regex}\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{{4}}))?", text_lower)
@@ -209,7 +204,6 @@ def parse_time_smart(text, lang="en"):
         except ValueError:
             pass
 
-    # Relative English time
     match = re.search(r"in (\d+)\s*(hour|hr|minute|min)s?", text_lower)
     if match:
         amount = int(match.group(1))
@@ -218,7 +212,6 @@ def parse_time_smart(text, lang="en"):
             return now() + timedelta(hours=amount)
         return now() + timedelta(minutes=amount)
 
-    # Relative Khmer time
     match = re.search(r"ក្នុងរយៈពេល\s*(\d+)\s*(ម៉ោង|នាទី)", text)
     if match:
         amount = int(match.group(1))
@@ -227,7 +220,6 @@ def parse_time_smart(text, lang="en"):
             return now() + timedelta(hours=amount)
         return now() + timedelta(minutes=amount)
 
-    # Khmer Tomorrow
     match = re.search(r"ថ្ងៃស្អែក\s*នៅម៉ោង\s*(\d{1,2})(?::(\d{2}))?\s*(ព្រឹក|ល្ងាច|យប់)?", text)
     if match:
         hour = int(match.group(1))
@@ -237,7 +229,6 @@ def parse_time_smart(text, lang="en"):
             hour += 12
         return (now() + timedelta(days=1)).replace(hour=hour, minute=minute, second=0, microsecond=0)
 
-    # English Tomorrow
     match = re.search(r"tomorrow\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", text_lower)
     if match:
         hour = int(match.group(1))
@@ -249,7 +240,6 @@ def parse_time_smart(text, lang="en"):
             hour = 0
         return (now() + timedelta(days=1)).replace(hour=hour, minute=minute, second=0, microsecond=0)
 
-    # Khmer attached time
     match = re.search(r"(?:នៅម៉ោង)?\s*(\d{1,2})(?::(\d{2}))?\s*(ព្រឹក|ល្ងាច|យប់)", text)
     if match:
         hour = int(match.group(1))
@@ -259,13 +249,11 @@ def parse_time_smart(text, lang="en"):
             hour += 12
         elif period == "ព្រឹក" and hour == 12:
             hour = 0
-
         remind_at = now().replace(hour=hour, minute=minute, second=0, microsecond=0)
         if remind_at <= now():
             remind_at += timedelta(days=1)
         return remind_at
 
-    # Standard English time
     match = re.search(r"(?:at)?\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)", text_lower)
     if match:
         hour = int(match.group(1))
@@ -275,13 +263,11 @@ def parse_time_smart(text, lang="en"):
             hour += 12
         elif period and period == "am" and hour == 12:
             hour = 0
-
         remind_at = now().replace(hour=hour, minute=minute, second=0, microsecond=0)
         if remind_at <= now():
             remind_at += timedelta(days=1)
         return remind_at
 
-    # Generic numbers fallback
     match = re.search(r"(?:at|នៅម៉ោង)\s*(\d{1,2})(?::(\d{2}))?", text_lower)
     if match:
         hour = int(match.group(1))
@@ -293,16 +279,12 @@ def parse_time_smart(text, lang="en"):
 
     return None
 
-# ---------------------------------------------------------------------------
-# 4. Message Formatting & Data Helpers
-# ---------------------------------------------------------------------------
 def cool_confirm(remind_at, is_recurring=False, lang="en"):
     day_name = remind_at.strftime("%A")
     time_str = remind_at.strftime("%I:%M %p")
     date_str = remind_at.strftime("%B %d, %Y")
     kh_date_str = f"ថ្ងៃទី {to_khmer_num(remind_at.day)} ខែ{MONTHS_KH[remind_at.month]} ឆ្នាំ {to_khmer_num(remind_at.year)}"
     repeat_tag = " (🔄 Repeat Active)" if is_recurring else ""
-
     if lang == "kh":
         return f"⚡ *បានកំណត់រួចហើយ!*{repeat_tag}\nខ្ញុំនឹងរំលឹកអ្នកនៅ *{kh_date_str}* នៅម៉ោង *{time_str}* 🚀"
     return f"⚡ *LOCKED IN!*{repeat_tag}\nReminder set for *{day_name}, {date_str}* at *{time_str}* 🚀"
@@ -333,59 +315,111 @@ def add_reminder(chat_id, text, remind_at, task, interval=None, lang="en"):
 # 5. Telegram Bot Handlers
 # ---------------------------------------------------------------------------
 async def setup_bot_commands(application):
-    """Automatically registers native Telegram Popup Menu commands."""
     commands = [
-        BotCommand("start", "👋 Welcome & overview / ព័ត៌មានដើម"),
+        BotCommand("start", "👋 Welcome / ព័ត៌មានដើម"),
         BotCommand("calendar", "📅 Open Calendar / ជ្រើសរើសថ្ងៃខែ"),
-        BotCommand("list", "📋 Pending Reminders / បញ្ជីរំលឹក"),
-        BotCommand("clearall", "🧹 Clear All / លុបទាំងអស់"),
-        BotCommand("help", "⚡ Command Guide / របៀបប្រើប្រាស់")
+        BotCommand("list", "⏰ Reminders / បញ្ជីរំលឹក"),
+        BotCommand("todo", "📝 To-Do List / បញ្ជីការងារ"),
+        BotCommand("add", "➕ Add To-Do / បន្ថែមការងារ"),
+        BotCommand("clearall", "🧹 Clear All Reminders / លុបរំលឹកទាំងអស់"),
+        BotCommand("help", "⚡ Guide / របៀបប្រើប្រាស់")
     ]
     await application.bot.set_my_commands(commands)
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = update.message.from_user.first_name
     await update.message.reply_text(
-        f"👋 *សួស្តី {name}! ខ្ញុំជា Reminder Bot របស់អ្នក!*\n"
-        f"*Hello {name}! Welcome to your personal Reminder Bot!*\n\n"
+        f"👋 *សួស្តី {name}! ខ្ញុំជា Reminder & To-Do Bot របស់អ្នក!*\n"
+        f"*Hello {name}! Welcome to your personal Assistant Bot!*\n\n"
         "━━━━━━━━━━━━━━━━━━\n"
         "⚡ *QUICK COMMANDS / ពាក្យបញ្ជា*\n"
         "📅 /calendar — Interactive Date Picker (EN/KH)\n"
-        "📋 /list — View active reminders & live countdowns\n"
+        "⏰ /list — View active reminders\n"
+        "📝 /todo — View your To-Do List\n"
+        "➕ `/add <task>` — Add a new To-Do\n"
         "🧹 /clearall — Delete all pending reminders\n"
-        "⚡ /help — How to create custom reminders\n"
+        "⚡ /help — How to use this bot\n"
         "━━━━━━━━━━━━━━━━━━\n"
-        "💡 *PRO TIP:* Tap the *Menu* button in the bottom left corner anytime to access these commands instantly!",
+        "💡 *PRO TIP:* Tap the *Menu* button in the bottom left corner anytime!",
         parse_mode="Markdown"
     )
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "⚡ *REMINDER BOT USAGE GUIDE*\n\n"
-        "1️⃣ *Using Interactive Calendar:*\n"
-        "• Tap /calendar to pick any year, month, and day.\n"
-        "• Switch between 🇬🇧 English & 🇰🇭 Khmer with 1 tap.\n\n"
-        "2️⃣ *Direct Chat Scheduling:*\n"
-        "• `Birthday on November 11`\n"
+        "⚡ *BOT USAGE GUIDE*\n\n"
+        "1️⃣ *Interactive Calendar:*\n"
+        "• Tap /calendar to pick any year, month, and day.\n\n"
+        "2️⃣ *Chat Scheduling (Reminders):*\n"
         "• `remind me tomorrow at 8am`\n"
-        "• `remind me in 30 minutes`\n"
         "• `រំលឹកខ្ញុំថ្ងៃស្អែក នៅម៉ោង 6ល្ងាច`\n\n"
         "3️⃣ *Repeating Reminders:*\n"
-        "• `drink water every 30 minutes`\n"
-        "• `រំលឹកខ្ញុំរៀងរាល់ 1 ម៉ោង`\n\n"
-        "4️⃣ *Smart Alarm Popups:*\n"
-        "• Tap `✅ OK / Got it` to acknowledge.\n"
-        "• If unacknowledged, the bot resends an alert after 5 minutes.\n"
-        "• Tap `💤 +5m`, `💤 +15m`, or `💤 +1h` to snooze.",
+        "• `drink water every 30 minutes`\n\n"
+        "4️⃣ *To-Do List:*\n"
+        "• Type `/add Buy groceries` to add an item.\n"
+        "• Tap /todo to view your list and check items off.",
         parse_mode="Markdown"
     )
 
+# --- TO-DO LIST COMMANDS ---
+async def add_todo_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.effective_chat.id
+    lang = user_lang.get(chat_id, "en")
+    
+    text = " ".join(context.args)
+    if not text:
+        msg = "⚠️ *Please specify a task!*\nExample: `/add Buy coffee`" if lang == "en" else "⚠️ *សូមបញ្ជាក់ការងារ!*\nឧទាហរណ៍: `/add ទិញកាហ្វេ`"
+        await update.message.reply_text(msg, parse_mode="Markdown")
+        return
+        
+    if chat_id not in user_todos:
+        user_todos[chat_id] = {}
+        todo_counter[chat_id] = 0
+        
+    todo_counter[chat_id] += 1
+    tid = todo_counter[chat_id]
+    user_todos[chat_id][tid] = text
+    
+    msg = f"✅ *Added to To-Do:* {text}" if lang == "en" else f"✅ *បានបន្ថែមការងារ:* {text}"
+    await update.message.reply_text(msg, parse_mode="Markdown")
+
+async def todo_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.effective_chat.id
+    lang = user_lang.get(chat_id, "en")
+    todos = user_todos.get(chat_id, {})
+    
+    if not todos:
+        msg = "📭 *Your To-Do list is empty.*\nUse `/add <task>` to add one." if lang == "en" else "📭 *បញ្ជីការងាររបស់អ្នកទទេ។*\nប្រើ `/add <ការងារ>` ដើម្បីបន្ថែម។"
+        await update.message.reply_text(msg, parse_mode="Markdown")
+        return
+        
+    await render_todo_list(update.message.reply_text, chat_id, lang)
+
+async def render_todo_list(send_func, chat_id, lang):
+    todos = user_todos.get(chat_id, {})
+    if not todos:
+        msg = "📭 *Your To-Do list is empty.*" if lang == "en" else "📭 *បញ្ជីការងាររបស់អ្នកទទេ។*"
+        await send_func(text=msg, parse_mode="Markdown")
+        return
+
+    text_lines = ["📝 *Your To-Do List / បញ្ជីការងារ:*\n"]
+    keyboard = []
+    
+    for tid, t_text in todos.items():
+        text_lines.append(f"• {t_text}")
+        btn_label = f"✅ Done: {t_text[:15]}..." if lang == "en" else f"✅ បញ្ចប់: {t_text[:15]}..."
+        keyboard.append([InlineKeyboardButton(btn_label, callback_data=f"deltodo_{tid}")])
+        
+    clear_lbl = "🧹 Clear All To-Dos / លុបការងារទាំងអស់"
+    keyboard.append([InlineKeyboardButton(clear_lbl, callback_data="cleartodo")])
+    
+    await send_func(text="\n".join(text_lines), reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="Markdown")
+
+# --- REGULAR COMMANDS ---
 async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     lang = user_lang.get(chat_id, "en")
     curr = now()
     reply_markup = build_calendar_keyboard(curr.year, curr.month, lang=lang)
-    
     prompt = "📅 *ជ្រើសរើសថ្ងៃខែ:*\nចុចលើប៊ូតុងថ្ងៃខែខាងក្រោម:" if lang == "kh" else "📅 *Select Date:*\nTap a date button below:"
     await update.message.reply_text(prompt, reply_markup=reply_markup, parse_mode="Markdown")
 
@@ -399,7 +433,7 @@ async def list_reminders(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(msg, parse_mode="Markdown")
         return
 
-    text_lines = ["📋 *Your Active Reminders / បញ្ជីការរំលឹក:*\n"]
+    text_lines = ["⏰ *Your Active Reminders / បញ្ជីការរំលឹក:*\n"]
     keyboard = []
 
     sorted_reminders = sorted(reminders.values(), key=lambda x: x["time"])
@@ -421,7 +455,6 @@ async def list_reminders(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def clear_all_reminders(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     lang = user_lang.get(chat_id, "en")
-    
     if chat_id in user_reminders and user_reminders[chat_id]:
         for r in list(user_reminders[chat_id].values()):
             if r.get("task"):
@@ -430,76 +463,77 @@ async def clear_all_reminders(update: Update, context: ContextTypes.DEFAULT_TYPE
         msg = "🧹 *ការរំលឹកទាំងអស់ត្រូវបានលុបរួចរាល់!*" if lang == "kh" else "🧹 *All scheduled reminders cleared!*"
     else:
         msg = "📭 *គ្មានការរំលឹកសម្រាប់លុបទេ!*" if lang == "kh" else "📭 *No reminders available to clear!*"
-        
     await update.message.reply_text(msg, parse_mode="Markdown")
 
 async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
-
     chat_id = query.message.chat_id
     data = query.data
     lang = user_lang.get(chat_id, "en")
 
-    # OK / Acknowledgement Button Handler
-    if data.startswith("ack_"):
+    # --- TO-DO LIST CALLBACKS ---
+    if data.startswith("deltodo_"):
+        tid = int(data.split("_")[1])
+        if chat_id in user_todos and tid in user_todos[chat_id]:
+            completed_task = user_todos[chat_id].pop(tid)
+            toast = f"✅ បានបញ្ចប់: {completed_task}" if lang == "kh" else f"✅ Done: {completed_task}"
+            await query.answer(toast)
+            await render_todo_list(query.edit_message_text, chat_id, lang)
+        else:
+            await query.answer("⚠️ Task not found!" if lang == "en" else "⚠️ មិនមានការងារនេះទេ!")
+
+    elif data == "cleartodo":
+        if chat_id in user_todos:
+            user_todos[chat_id].clear()
+        msg = "🧹 *លុបបញ្ជីការងារទាំងអស់រួចរាល់!*" if lang == "kh" else "🧹 *All To-Dos cleared!*"
+        await query.answer("Cleared!" if lang == "en" else "បានលុប!")
+        await query.edit_message_text(msg, parse_mode="Markdown")
+
+    # --- REMINDER CALLBACKS ---
+    elif data.startswith("ack_"):
         rid = int(data.split("_")[1])
         if chat_id in user_reminders and rid in user_reminders[chat_id]:
             user_reminders[chat_id][rid]["acknowledged"] = True
             r = user_reminders[chat_id][rid]
-            
             if not r.get("interval"):
                 del user_reminders[chat_id][rid]
-
             ack_text = "✅ *បានទទួល! ខ្ញុំនឹងមិនផ្ញើសាររំលឹកឡើងវិញទេ!*" if lang == "kh" else "✅ *OK! Acknowledged and stopped future alerts!*"
             await query.edit_message_text(text=ack_text, parse_mode="Markdown")
         else:
             ack_text = "✅ *បានទទួលរួចរាល់!*" if lang == "kh" else "✅ *Acknowledged!*"
             await query.edit_message_text(text=ack_text, parse_mode="Markdown")
 
-    # Language Switch Callback
     elif data.startswith("cal_lang_"):
         _, _, y, m, new_lang = data.split("_")
         user_lang[chat_id] = new_lang
         reply_markup = build_calendar_keyboard(int(y), int(m), lang=new_lang)
         await query.edit_message_reply_markup(reply_markup=reply_markup)
 
-    # Calendar Navigation (< / >)
     elif data.startswith("cal_nav_"):
         _, _, y, m = data.split("_")
         reply_markup = build_calendar_keyboard(int(y), int(m), lang=lang)
         await query.edit_message_reply_markup(reply_markup=reply_markup)
 
-    # Calendar Day Selection
     elif data.startswith("cal_day_"):
         _, _, y, m, d = data.split("_")
         year, month, day = int(y), int(m), int(d)
         user_pending_date[chat_id] = {"year": year, "month": month, "day": day}
-
         if lang == "kh":
             date_kh = f"ថ្ងៃទី {to_khmer_num(day)} ខែ{MONTHS_KH[month]} ឆ្នាំ {to_khmer_num(year)}"
-            msg = (
-                f"📅 *បានជ្រើសរើសថ្ងៃ:* `{date_kh}`\n\n"
-                "✏️ *សូមផ្ញើសារបញ្ជាក់កិច្ចការរបស់អ្នក:* (ឧទាហរណ៍: `ថ្ងៃខួបកំណើត` ឬ `ប្រជុំ នៅម៉ោង 2ល្ងាច`):"
-            )
+            msg = f"📅 *បានជ្រើសរើសថ្ងៃ:* `{date_kh}`\n\n✏️ *សូមផ្ញើសារបញ្ជាក់កិច្ចការរបស់អ្នក:* (ឧទាហរណ៍: `ថ្ងៃខួបកំណើត` ឬ `ប្រជុំ នៅម៉ោង 2ល្ងាច`):"
         else:
             date_eng = datetime(year, month, day).strftime("%B %d, %Y")
-            msg = (
-                f"📅 *Selected Date:* `{date_eng}`\n\n"
-                "✏️ *Reply with your task:* (e.g. `Birthday` or `Meeting at 2pm`):"
-            )
+            msg = f"📅 *Selected Date:* `{date_eng}`\n\n✏️ *Reply with your task:* (e.g. `Birthday` or `Meeting at 2pm`):"
         await query.edit_message_text(text=msg, parse_mode="Markdown")
 
     elif data == "cal_cancel":
         if chat_id in user_pending_date:
             del user_pending_date[chat_id]
-        cancel_msg = "❌ *បោះបង់ប្រតិទិនរួចរាល់។*" if lang == "kh" else "❌ *Calendar cancelled.*"
-        await query.edit_message_text(cancel_msg, parse_mode="Markdown")
+        await query.edit_message_text("❌ *បោះបង់ប្រតិទិនរួចរាល់។*" if lang == "kh" else "❌ *Calendar cancelled.*", parse_mode="Markdown")
 
     elif data == "cal_noop":
-        pass
+        await query.answer()
 
-    # Delete single reminder
     elif data.startswith("del_"):
         rid = int(data.split("_")[1])
         if chat_id in user_reminders and rid in user_reminders[chat_id]:
@@ -507,26 +541,23 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
             if reminder.get("task"):
                 reminder["task"].cancel()
             del user_reminders[chat_id][rid]
-
             response_text = f"✅ *លុបការរំលឹក #{rid} រួចរាល់!*" if lang == "kh" else f"✅ *Reminder #{rid} deleted!*"
             await query.edit_message_text(text=response_text, parse_mode="Markdown")
         else:
             err_msg = "⚠️ *ការរំលឹកនេះត្រូវ បានលុបរួចហើយ!*" if lang == "kh" else "⚠️ *This reminder was already removed or expired.*"
             await query.message.reply_text(err_msg, parse_mode="Markdown")
 
-    # Clear all confirmation
     elif data == "clear_all_confirm":
         if chat_id in user_reminders:
             for r in list(user_reminders[chat_id].values()):
                 if r.get("task"):
                     r["task"].cancel()
             user_reminders[chat_id].clear()
-        
         text = "🧹 *ការរំលឹកទាំងអស់ត្រូវបានលុបរួចរាល់!*" if lang == "kh" else "🧹 *All scheduled reminders cleared!*"
         await query.edit_message_text(text=text, parse_mode="Markdown")
 
-    # Snooze Handler (+5m, +15m, +1h)
     elif data.startswith("snooze_"):
+        await query.answer()
         parts = data.split("_", 3)
         mins = int(parts[1])
         rid = int(parts[2]) if len(parts) > 3 and parts[2].isdigit() else None
@@ -548,9 +579,7 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         await query.message.reply_text(confirm_msg, parse_mode="Markdown")
 
 async def check_ack_retry(context, chat_id, text, rid, interval=None, lang="en"):
-    """Background task to resend reminder alert if user doesn't respond in 5 minutes."""
     await asyncio.sleep(300)
-
     if chat_id in user_reminders and rid in user_reminders[chat_id]:
         r = user_reminders[chat_id][rid]
         if not r.get("acknowledged", False):
@@ -563,9 +592,7 @@ async def check_ack_retry(context, chat_id, text, rid, interval=None, lang="en")
                     InlineKeyboardButton("💤 +1h", callback_data=f"snooze_60_{rid}_{text[:20]}")
                 ]
             ]
-            
             retry_prefix = "⚠️ *រំលឹកឡើងវិញ (គ្មានការឆ្លើយតប 5 នាទី!)*\n\n" if lang == "kh" else "⚠️ *REMINDER RETRY (No response for 5 mins!)*\n\n"
-            
             await context.bot.send_message(
                 chat_id=chat_id,
                 text=retry_prefix + cool_reminder_fired(text, lang),
@@ -697,6 +724,11 @@ if __name__ == "__main__":
     app.add_handler(CommandHandler("date", calendar_command))
     app.add_handler(CommandHandler("list", list_reminders))
     app.add_handler(CommandHandler("clearall", clear_all_reminders))
+    
+    # --- TO-DO LIST HANDLERS ---
+    app.add_handler(CommandHandler("todo", todo_command))
+    app.add_handler(CommandHandler("add", add_todo_command)) # UPDATED: Changed from "addtodo" to "add"
+    
     app.add_handler(CallbackQueryHandler(handle_callback_query))
     app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, handle_message))
     app.add_error_handler(error_handler)
