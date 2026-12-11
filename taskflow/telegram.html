@@ -9,7 +9,7 @@
 <section id="todos" class="card hidden"><h2>＋ Add a task</h2><form id="todoForm"><input id="todo" placeholder="What do you need to do?" required><button type="submit">Add task</button></form><h2 style="margin-top:18px">Your tasks</h2><div id="todoList" class="muted">Loading…</div></section>
 <p class="muted">Your data is stored in TaskFlow's shared database and can be opened from your other connected devices. Telegram reminders are delivered by your bot.</p></main>
 <script>
-const API_URL="https://REPLACE-WITH-YOUR-RENDER-SERVICE.onrender.com";
+const API_URL="https://taskflow-server-n6w1.onrender.com";
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
 let state={reminders:[],todos:[],tombstones:[]},busy=false;
 const $=id=>document.getElementById(id);
