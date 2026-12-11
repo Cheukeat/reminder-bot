@@ -10,7 +10,9 @@ from sqlalchemy import create_engine, String, Text, Integer, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes
+import logging
 
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("taskflow")
 TOKEN = os.environ["TOKEN"]
