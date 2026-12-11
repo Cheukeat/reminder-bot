@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Header, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, String, Text, Integer
+from sqlalchemy import create_engine, String, Text, Integer, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes
@@ -42,7 +42,7 @@ class DeviceToken(Base):
     telegram_id: Mapped[str] = mapped_column(String(32), index=True)
     created_at: Mapped[str] = mapped_column(String(40), default=lambda: datetime.now(timezone.utc).isoformat())
 
-Base.metadata.create_all(engine)
+Base.metadata.create_all(engine)\n# create_all does not add columns to an existing database; migrate the first version safely.\nif "revision" not in {c["name"] for c in inspect(engine).get_columns("taskflow_user_state")}:\n    with engine.begin() as conn:\n        conn.execute(text("ALTER TABLE taskflow_user_state ADD COLUMN revision INTEGER NOT NULL DEFAULT 0"))
 
 def utcnow(): return datetime.now(timezone.utc)
 def hash_secret(value: str) -> str: return hashlib.sha256(value.encode()).hexdigest()
@@ -225,7 +225,7 @@ async def lifespan(app: FastAPI):
     await bot_app.shutdown()
 
 app = FastAPI(title="TaskFlow Sync API", version="2.0.0", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["https://cheukeat.github.io"], allow_methods=["GET","PUT","POST","OPTIONS"], allow_headers=["Authorization","Content-Type","X-Telegram-Init-Data"])
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET","PUT","POST","OPTIONS"], allow_headers=["*"])
 
 def authenticated_user(x_telegram_init_data: str = "", authorization: str = ""):
     if x_telegram_init_data:
