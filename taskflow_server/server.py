@@ -78,7 +78,7 @@ def merge_state(old, incoming):
     result = default_state()
     tombs = {}
     for tomb in (old.get("tombstones", []) + incoming.get("tombstones", [])):
-        key = (tomb.get("kind"), str(tomb.get("id")))
+        key = (tomb.get("kind"), str(tomb.get("recordId", tomb.get("id"))))
         if key[0] and key[1] != "None":
             if key not in tombs or str(tomb.get("deletedAt", "")) > str(tombs[key].get("deletedAt", "")):
                 tombs[key] = tomb
