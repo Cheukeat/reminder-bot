@@ -81,7 +81,7 @@ def merge_state(old, incoming):
         key = (tomb.get("kind"), str(tomb.get("recordId", tomb.get("id"))))
         if key[0] and key[1] != "None":
             if key not in tombs or str(tomb.get("deletedAt", "")) > str(tombs[key].get("deletedAt", "")):
-                tombs[key] = tomb
+                tombs[key] = {**tomb, "id": f"{key[0]}:{key[1]}", "kind": key[0], "recordId": key[1]}
     result["tombstones"] = list(tombs.values())
     for kind in ("reminders", "todos"):
         records = {}
