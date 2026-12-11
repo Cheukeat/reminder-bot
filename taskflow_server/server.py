@@ -42,7 +42,11 @@ class DeviceToken(Base):
     telegram_id: Mapped[str] = mapped_column(String(32), index=True)
     created_at: Mapped[str] = mapped_column(String(40), default=lambda: datetime.now(timezone.utc).isoformat())
 
-Base.metadata.create_all(engine)\n# create_all does not add columns to an existing database; migrate the first version safely.\nif "revision" not in {c["name"] for c in inspect(engine).get_columns("taskflow_user_state")}:\n    with engine.begin() as conn:\n        conn.execute(text("ALTER TABLE taskflow_user_state ADD COLUMN revision INTEGER NOT NULL DEFAULT 0"))
+Base.metadata.create_all(engine)
+# create_all does not add columns to an existing database; migrate the first version safely.
+if "revision" not in {c["name"] for c in inspect(engine).get_columns("taskflow_user_state")}:
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE taskflow_user_state ADD COLUMN revision INTEGER NOT NULL DEFAULT 0"))
 
 def utcnow(): return datetime.now(timezone.utc)
 def hash_secret(value: str) -> str: return hashlib.sha256(value.encode()).hexdigest()
