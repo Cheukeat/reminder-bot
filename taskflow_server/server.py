@@ -112,7 +112,7 @@ def save_state(uid, incoming):
             row = UserState(telegram_id=str(uid))
             db.add(row)
         row.state_json = json.dumps(merged, ensure_ascii=False)
-        row.revision += 1
+        row.revision = (row.revision or 0) + 1
         row.updated_at = utcnow().isoformat()
         db.commit()
         return {"state": merged, "revision": row.revision, "updatedAt": row.updated_at}
